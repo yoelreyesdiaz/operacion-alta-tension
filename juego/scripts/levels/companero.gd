@@ -8,7 +8,7 @@ extends CharacterBody2D
 const SHEET := preload("res://assets/sprites/trabajador.png")
 const FW := 20
 const FH := 24
-## IA de zombi (v1: vista con paredes).
+## IA de zombi (v2: vista con paredes + vida).
 ## Ve a Leo hasta VIEW_RADIUS si nada sólido lo tapa; a menos de NEAR_RADIUS lo nota siempre.
 const VIEW_RADIUS := 210.0
 const NEAR_RADIUS := 40.0
@@ -20,8 +20,12 @@ const WANDER_RANGE := 48.0
 ## Lo que no tapa la vista: la malla ciclónica (tile) y objetos delgados (postes, señales).
 const MALLA_ATLAS := Vector2i(7, 0)
 const THIN_PROP := 24.0
+## Vida: reacción al verlo, tambaleo al correr y zigzag.
+const ALERT_TIME := 0.45
+const LURCH := 0.3
+const WOBBLE := 10.0
 
-enum Estado { DEAMBULAR, PERSEGUIR, BUSCAR }
+enum Estado { DEAMBULAR, ALERTA, PERSEGUIR, BUSCAR }
 
 var fallen := false
 var zombie := false
@@ -47,6 +51,13 @@ var _wander_wait := 0.0
 var sees := false
 var last_seen := Vector2.ZERO
 var _search_t := 0.0
+## Cada zombi es distinto: su paso, su vista y el desfase de su tambaleo.
+var _speed_k := 1.0
+var _view_k := 1.0
+var _phase := 0.0
+var _alert_t := 0.0
+var _spasm_t := 0.0  # sacudida con chispas (al alertarse o en un tic)
+var _look_t := 0.0
 
 
 func _ready() -> void:
@@ -86,6 +97,12 @@ func _process(delta: float) -> void:
 	_sprite.region_rect = Rect2(f * FW, row * FH, FW, FH)
 	if zombie:
 		_glow.energy = 0.55 + 0.35 * sin(_t * 7.0)
+		_spasm_t = maxf(0.0, _spasm_t - delta)
+		if _spasm_t > 0.0:
+			_sprite.offset = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 0)).round()
+			_glow.energy = _rng.randf_range(1.2, 2.4)
+		else:
+			_sprite.offset = Vector2.ZERO
 	elif not fallen:
 		_sprite.position.y = -FH / 2.0 + 2 - (1.0 if int(_t * 2.0) % 2 == 0 else 0.0)  # trabajando
 	queue_redraw()
@@ -103,8 +120,11 @@ func _draw() -> void:
 			draw_line(a, a + Vector2(_rng.randf_range(-4, 4), _rng.randf_range(-4, 4)), Color(0.8, 0.95, 1.0), 1.0)
 		draw_circle(Vector2(0, -5), 13.0, Color(0.5, 0.8, 1.0, 0.18))
 		return
-	if not zombie or fallen or int(_t * 10.0) % 3 != 0:
+	if not zombie or fallen or (int(_t * 10.0) % 3 != 0 and _spasm_t <= 0.0):
 		return
+	if _spasm_t > 0.0:  # arco que le recorre el cuerpo
+		var a := Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-20, -4))
+		draw_line(a, a + Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-6, 6)), Color(0.8, 0.95, 1.0), 1.0)
 	for k in 5:  # chispas que suelta el cuerpo
 		var p := Vector2(_rng.randf_range(-7, 7), _rng.randf_range(-20, -2))
 		draw_rect(Rect2(p.floor(), Vector2.ONE), Color(0.75, 0.93, 1.0))
@@ -157,6 +177,9 @@ func rise() -> void:
 	fallen = false
 	_glow.color = Color(0.4, 0.75, 1.0)
 	_glow.position = Vector2(0, -16)
+	_speed_k = _rng.randf_range(0.92, 1.06)
+	_view_k = _rng.randf_range(0.9, 1.1)
+	_phase = _rng.randf() * TAU
 	reset_ai(global_position)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(_sprite, "rotation", 0.0, 0.6).set_trans(Tween.TRANS_BACK)
@@ -181,26 +204,37 @@ func reset_ai(origin: Vector2) -> void:
 	_wander_wait = _rng.randf_range(0.2, 1.0)
 
 
-## Un paso de IA: si ve a Leo lo persigue; si lo pierde de vista va a donde lo vio por
-## última vez, busca SEARCH_TIME segundos y vuelve a deambular ahí.
+## Un paso de IA. Al verlo se alerta (se frena, lo mira y chisporrotea) y luego lo
+## persigue tambaleándose; si lo pierde de vista va a donde lo vio, mira alrededor y se rinde.
 func think(target: Vector2, chase_speed: float, delta: float) -> void:
 	sees = can_see(target)
 	if sees:
-		estado = Estado.PERSEGUIR
 		last_seen = target
+		if estado == Estado.DEAMBULAR or estado == Estado.BUSCAR:
+			_alert(target)
 	elif estado == Estado.PERSEGUIR:
 		estado = Estado.BUSCAR
 		_search_t = SEARCH_TIME
 	match estado:
+		Estado.ALERTA:
+			stop()
+			_face(last_seen)
+			_alert_t -= delta
+			if _alert_t <= 0.0:
+				estado = Estado.PERSEGUIR if sees else Estado.BUSCAR
+				_search_t = SEARCH_TIME
 		Estado.PERSEGUIR:
-			speed = chase_speed
-			chase(target)
+			speed = chase_speed * _speed_k * (1.0 + LURCH * sin(_t * 7.0 + _phase))
+			var to := (target - global_position).normalized()
+			var zig := Vector2(-to.y, to.x) * sin(_t * 2.3 + _phase) * WOBBLE
+			chase(target + zig if global_position.distance_to(target) > 30.0 else target)
 		Estado.BUSCAR:
 			if global_position.distance_to(last_seen) > 4.0 and get_slide_collision_count() == 0:
-				speed = chase_speed
+				speed = chase_speed * 0.7
 				chase(last_seen)
 			else:
 				stop()
+				_look_around(delta)
 				_search_t -= delta
 				if _search_t <= 0.0:
 					reset_ai(global_position)
@@ -208,12 +242,35 @@ func think(target: Vector2, chase_speed: float, delta: float) -> void:
 			_wander(delta)
 
 
+func _alert(target: Vector2) -> void:
+	estado = Estado.ALERTA
+	_alert_t = ALERT_TIME
+	_spasm_t = ALERT_TIME
+	_face(target)
+	AudioManager.play("chispa", -16.0, 0.3)
+
+
+func _face(target: Vector2) -> void:
+	var to := target - global_position
+	_side = absf(to.x) > absf(to.y)
+	_sprite.flip_h = to.x < 0.0
+
+
+## Voltea a un lado y al otro, como buscando.
+func _look_around(delta: float) -> void:
+	_look_t -= delta
+	if _look_t <= 0.0:
+		_look_t = _rng.randf_range(0.35, 0.7)
+		_side = true
+		_sprite.flip_h = not _sprite.flip_h
+
+
 ## ¿Ve a `target`? Cerca siempre; lejos sólo dentro de VIEW_RADIUS y con línea de vista.
 func can_see(target: Vector2) -> bool:
 	var d := global_position.distance_to(target)
 	if d < NEAR_RADIUS:
 		return true
-	if d > VIEW_RADIUS:
+	if d > VIEW_RADIUS * _view_k:
 		return false
 	return _line_clear(target)
 
@@ -253,9 +310,12 @@ func _is_thin(c: Object) -> bool:
 
 
 func _wander(delta: float) -> void:
-	if _wander_wait > 0.0:
+	if _wander_wait > 0.0:  # parado: mira a los lados y a veces le da un tic
 		_wander_wait -= delta
 		stop()
+		_look_around(delta * 0.5)
+		if _rng.randf() < delta * 0.25:
+			_spasm_t = 0.2
 		return
 	if global_position.distance_to(_wander_to) < 3.0:
 		_wander_to = home + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(10.0, WANDER_RANGE)

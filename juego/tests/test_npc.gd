@@ -121,7 +121,7 @@ func _draw_overlay() -> void:
 		var w: Companero = lv.workers[i]
 		var p: Vector2 = ct * w.global_position
 		var est: String = names[w.estado]
-		var hot := est == "PERSEGUIR"
+		var hot := est == "PERSEGUIR" or est == "ALERTA"
 		var col := Color(1.0, 0.35, 0.3) if hot else Color(0.45, 0.85, 1.0)
 		var sc := ct.get_scale().x
 		if w == _nearest_worker():
@@ -244,6 +244,6 @@ func _shot_later(label: String, t: float) -> void:
 func _chasing() -> int:
 	var n := 0
 	for w: Companero in lv.workers:
-		if w.estado == Companero.Estado.PERSEGUIR:
+		if w.estado == Companero.Estado.PERSEGUIR or w.estado == Companero.Estado.ALERTA:
 			n += 1
 	return n
