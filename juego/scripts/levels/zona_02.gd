@@ -27,6 +27,9 @@ const BUILDING_DOOR := Vector2(768, 556)
 const ZONE_A := Rect2(352, 488, 288, 24)
 const ZONE_B := Rect2(428, 364, 104, 22)
 const ZONE_C := Rect2(752, 560, 32, 16)
+## Áreas cerradas: adentro los zombis ven menos (Companero.INTERIOR_K).
+## El patio de interruptores: malla, pórticos y equipo por todos lados, sin postes de luz.
+const INTERIORES := [Rect2(32, 480, 384, 144)]
 const HUIDA_START := Vector2(480, 440)
 const WORK_POS := [Vector2(466, 276), Vector2(496, 276), Vector2(434, 326), Vector2(526, 326), Vector2(458, 342)]
 const FALL_POS := [Vector2(444, 344), Vector2(514, 346), Vector2(420, 336), Vector2(542, 338), Vector2(480, 358)]
@@ -136,6 +139,13 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	AudioManager.stop_loops()
+
+
+func is_interior(pos: Vector2) -> bool:
+	for r: Rect2 in INTERIORES:
+		if r.has_point(pos):
+			return true
+	return false
 
 
 func _set_state(s: String) -> void:

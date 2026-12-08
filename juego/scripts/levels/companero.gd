@@ -8,7 +8,7 @@ extends CharacterBody2D
 const SHEET := preload("res://assets/sprites/trabajador.png")
 const FW := 20
 const FH := 24
-## IA de zombi (v3: vista con paredes, vida, memoria, oído y grupo).
+## IA de zombi (v4: vista con paredes, vida, memoria, oído, grupo e interiores).
 ## Ve a Leo hasta VIEW_RADIUS si nada sólido lo tapa; a menos de NEAR_RADIUS lo nota siempre.
 const VIEW_RADIUS := 150.0
 const NEAR_RADIUS := 40.0
@@ -41,6 +41,9 @@ const HEAR_WALL_K := 0.6
 ## Grupo: el que lo ve avisa a los que estén cerca, y no se amontonan.
 const CALL_RADIUS := 140.0
 const SEPARATION := 14.0
+## Interiores (áreas cerradas con equipo, poca luz y estorbos): si el zombi o Leo están
+## adentro, todo el alcance de la vista se reduce. De cerca (NEAR_RADIUS) lo nota igual.
+const INTERIOR_K := 0.55
 
 enum Estado { DEAMBULAR, INVESTIGAR, ALERTA, PERSEGUIR, BUSCAR }
 
@@ -78,6 +81,7 @@ var _look_t := 0.0
 ## Hacia dónde mira (para el cono de visión), cuánto lleva sin verlo y el rumbo de Leo.
 var look_dir := Vector2.DOWN
 var heard := false
+var _level: Node
 var _unseen_t := 0.0
 var _target_vel := Vector2.ZERO
 
@@ -361,11 +365,25 @@ func can_see(target: Vector2) -> bool:
 
 
 func view_range(target: Vector2) -> float:
+	var k := interior_k(target)
 	if estado == Estado.PERSEGUIR or estado == Estado.ALERTA:
-		return VIEW_RADIUS * _view_k * TRACK_K
+		return VIEW_RADIUS * _view_k * TRACK_K * k
 	var alert := estado != Estado.DEAMBULAR
 	var front := look_dir.dot((target - global_position).normalized()) > VIEW_CONE
-	return VIEW_RADIUS * _view_k if alert or front else SIDE_VIEW
+	return (VIEW_RADIUS * _view_k if alert or front else SIDE_VIEW) * k
+
+
+## INTERIOR_K si el zombi o Leo están adentro de un área cerrada del nivel; 1 afuera.
+func interior_k(target: Vector2) -> float:
+	if _level == null:
+		_level = get_parent()
+		while _level != null and not _level.has_method("is_interior"):
+			_level = _level.get_parent()
+		if _level == null:
+			return 1.0
+	if _level.is_interior(global_position) or _level.is_interior(target):
+		return INTERIOR_K
+	return 1.0
 
 
 ## Rayo de la vista contra lo sólido (capa 1). Atraviesa la malla y los objetos delgados.

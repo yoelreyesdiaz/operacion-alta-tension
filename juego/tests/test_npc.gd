@@ -14,6 +14,8 @@ var _overlay: Control
 var _trails: Array = []  # una PackedVector2Array por zombi
 var _trail_t := 0.0
 var _n := 0
+## Si no está vacío, la cámara encuadra sólo a estos zombis (y a Leo).
+var _focus: Array = []
 
 
 func _ready() -> void:
@@ -96,9 +98,9 @@ func _process(delta: float) -> void:
 		return
 	# Cámara de revisión: encuadra a Leo y al grupo de zombis
 	var box := Rect2(leo.global_position, Vector2.ZERO)
-	for w: Node2D in lv.workers:
+	for w: Node2D in (_focus if not _focus.is_empty() else lv.workers):
 		box = box.expand(w.global_position)
-	box = box.grow(40)
+	box = box.grow(40 if _focus.is_empty() else 70)
 	var z := clampf(minf(426.0 / box.size.x, 240.0 / box.size.y), 0.5, 1.0)
 	_cam.zoom = _cam.zoom.lerp(Vector2(z, z), minf(1.0, delta * 2.0))
 	_cam.global_position = _cam.global_position.lerp(box.get_center(), minf(1.0, delta * 3.0))
@@ -117,6 +119,11 @@ func _draw_overlay() -> void:
 	var font: Font = load("res://assets/fonts/pixel.fnt")
 	var ct := get_viewport().get_canvas_transform()
 	var names: Array = lv.workers[0].Estado.keys()
+	for r: Rect2 in lv.get("INTERIORES") if lv.get("INTERIORES") != null else []:
+		var rr := Rect2(ct * r.position, r.size * ct.get_scale().x)
+		_overlay.draw_rect(rr, Color(0.6, 0.4, 1.0, 0.12))
+		_overlay.draw_rect(rr, Color(0.7, 0.5, 1.0, 0.7), false, 1.0)
+		_overlay.draw_string(font, Vector2(maxf(rr.position.x, 0.0) + 4, maxf(rr.position.y, 18.0) + 10), "INTERIOR: ven menos", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.8, 0.65, 1.0))
 	for i in lv.workers.size():
 		var w: Companero = lv.workers[i]
 		var p: Vector2 = ct * w.global_position
@@ -126,21 +133,25 @@ func _draw_overlay() -> void:
 		if est == "BUSCAR" or est == "INVESTIGAR":
 			col = Color(1.0, 0.75, 0.25)
 		var sc := ct.get_scale().x
+		var vr: float = w.VIEW_RADIUS * (w.interior_k(leo.global_position) if w.has_method("interior_k") else 1.0)
+		var sv: float = w.SIDE_VIEW * (w.interior_k(leo.global_position) if w.has_method("interior_k") else 1.0)
 		if w == _nearest_worker():
 			if w.get("look_dir") != null and w.estado == Companero.Estado.DEAMBULAR:
 				var ang: float = w.look_dir.angle()
 				var half := acos(w.VIEW_CONE)
-				_overlay.draw_arc(p, w.VIEW_RADIUS * sc, ang - half, ang + half, 32, Color(col, 0.6), 1.0)
-				_overlay.draw_line(p, p + Vector2.from_angle(ang - half) * w.VIEW_RADIUS * sc, Color(col, 0.6), 1.0)
-				_overlay.draw_line(p, p + Vector2.from_angle(ang + half) * w.VIEW_RADIUS * sc, Color(col, 0.6), 1.0)
-				_overlay.draw_arc(p, w.SIDE_VIEW * sc, 0, TAU, 40, Color(col, 0.35), 1.0)
+				_overlay.draw_arc(p, vr * sc, ang - half, ang + half, 32, Color(col, 0.6), 1.0)
+				_overlay.draw_line(p, p + Vector2.from_angle(ang - half) * vr * sc, Color(col, 0.6), 1.0)
+				_overlay.draw_line(p, p + Vector2.from_angle(ang + half) * vr * sc, Color(col, 0.6), 1.0)
+				_overlay.draw_arc(p, sv * sc, 0, TAU, 40, Color(col, 0.35), 1.0)
 			else:
-				_overlay.draw_arc(p, w.VIEW_RADIUS * sc, 0, TAU, 64, Color(col, 0.45), 1.0)
+				_overlay.draw_arc(p, vr * sc, 0, TAU, 64, Color(col, 0.45), 1.0)
 		_overlay.draw_arc(p, w.NEAR_RADIUS * sc, 0, TAU, 24, Color(col, 0.6), 1.0)
 		var lp0: Vector2 = ct * leo.global_position
 		if w.global_position.distance_to(leo.global_position) < w.VIEW_RADIUS:
 			if w.sees:
 				_overlay.draw_line(p, lp0, Color(0.4, 1.0, 0.5, 0.9), 1.0)
+			elif w.global_position.distance_to(leo.global_position) > vr and w._line_clear(leo.global_position):
+				_overlay.draw_dashed_line(p, lp0, Color(0.8, 0.65, 1.0, 0.8), 1.0, 3.0)
 			else:
 				_overlay.draw_dashed_line(p, lp0, Color(1.0, 0.3, 0.3, 0.7), 1.0, 3.0)
 		if w.estado == Companero.Estado.BUSCAR or est == "INVESTIGAR":
@@ -258,6 +269,52 @@ func _run() -> void:
 	check(_chasing() == 0, "sin verlo, lo pierden")
 	check(lv.restarts == 0, "no lo alcanzaron")
 	await shot("lo_pierden")
+
+	# 5. Adentro del patio de interruptores ven menos: a la misma distancia que afuera
+	#    sí lo verían, adentro no; acercándose, de cerca sí lo ve.
+	if lv.has_method("is_interior"):
+		await wait_calm()
+		for i in lv.workers.size():  # los demás, lejos (al este)
+			lv.workers[i].global_position = Vector2(900, 200 + i * 20)
+			lv.workers[i].reset_ai(lv.workers[i].global_position)
+		var z: Companero = lv.workers[0]
+		var far := 110.0
+		_focus = [z]
+		# Afuera, en el camino del portón: a 110 px de frente lo ve
+		z.global_position = Vector2(496, 400)
+		z.reset_ai(z.global_position)
+		leo.global_position = z.global_position + Vector2(0, far)
+		z._face(leo.global_position)
+		check(z.can_see(leo.global_position), "afuera lo ve a %d px" % far)
+		# Adentro: mismo zombi, misma distancia, sin pared en medio (la malla y los pórticos no tapan)
+		z.global_position = Vector2(330, 566)
+		z.reset_ai(z.global_position)
+		z._rng.seed = 7
+		leo.global_position = z.global_position + Vector2(-far, 0)
+		z._face(leo.global_position)
+		check(z._line_clear(leo.global_position), "adentro no hay nada sólido en medio")
+		for tr in _trails:
+			tr.clear()
+		_cam.global_position = z.global_position
+		check(not z.can_see(leo.global_position), "adentro no lo ve a %d px (alcance %d)" % [far, z.view_range(leo.global_position)])
+		for k in 8:
+			z._face(leo.global_position)
+			await wait(0.05)
+		check(z.estado == Companero.Estado.DEAMBULAR, "adentro sigue deambulando sin verlo")
+		await shot("adentro_no_lo_ve")
+		# Leo se acerca caminando: ya de cerca sí lo ve
+		var seen_at := 0.0
+		var t2 := 0.0
+		while t2 < 4.0 and z.estado == Companero.Estado.DEAMBULAR:
+			leo.global_position = leo.global_position.move_toward(z.global_position, Player.WALK * 0.05)
+			z._face(leo.global_position)
+			await wait(0.05)
+			t2 += 0.05
+		seen_at = z.global_position.distance_to(leo.global_position)
+		check(z.estado != Companero.Estado.DEAMBULAR, "adentro, de cerca, lo ve (a %d px)" % seen_at)
+		check(seen_at < far * 0.85, "adentro lo ve mucho más cerca que afuera")
+		await wait(0.2)
+		await shot("adentro_de_cerca")
 	print("test_npc: " + ("OK" if fails == 0 else "%d FALLAS" % fails))
 	get_tree().quit(1 if fails else 0)
 
