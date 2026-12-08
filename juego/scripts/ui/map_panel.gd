@@ -3,8 +3,12 @@ extends Control
 ## así que siempre coincide con lo que el jugador recorre. Al abrir, Leo lo despliega
 ## en sus manos: sube doblado, se abre en tres paneles y luego a lo alto.
 
-const PAPER := Rect2(17, 4, 392, 212)
-const PLAN_BOX := Rect2(25, 22, 250, 188)  # área del dibujo dentro del papel
+const PAPER := Rect2(3, 3, 420, 226)
+const PLAN_BOX := Rect2(17, 16, 300, 200)  # área del dibujo dentro del papel
+const SIDE_X := 322  # columna de simbología (desde el borde del papel)
+const LEGEND := {"leo": "Leo (tú)", "objetivo": "Objetivo", "edificio": "Edificio", "malla": "Malla",
+	"interruptor": "Interruptor", "barra": "Barra", "cable": "Cable subt.", "evacuacion": "Evacuación",
+	"cuadrilla": "Cuadrilla", "peligro": "Peligro"}
 const OPEN_TIME := 0.55
 const CLOSE_SPEED := 1.7
 
@@ -103,7 +107,7 @@ func _build_plan() -> void:
 						_paint_prop(img, c, b.position)
 						break
 	_plan_tex = ImageTexture.create_from_image(img)
-	_plan_pos = (PLAN_BOX.position + (PLAN_BOX.size - Vector2(img.get_size())) / 2.0).floor()
+	_plan_pos = (PLAN_BOX.position + Vector2((PLAN_BOX.size.x - img.get_width()) / 2.0, 0)).floor()
 	_has_plan = true
 
 
@@ -173,29 +177,115 @@ func _paint_prop(img: Image, s: Sprite2D, foot: Vector2) -> void:
 	var r: Rect2 = s.get_global_transform() * s.get_rect()
 	var f := Vector2i((foot * _scale).floor())
 	match name:
-		"nave_grande", "nave_larga", "oficina", "caseta_blanca":
-			_box(img, _rect_px(r), Color8(176, 164, 136), C_INK, true)
-		"trafo", "tsa_off", "tsa_on", "gabinete", "escritorio", "camioneta":
+		"nave_grande", "nave_larga":
+			_paint_nave(img, _rect_px(r))
+		"oficina":
+			_paint_rooms(img, _rect_px(r), 3)
+		"caseta_blanca":
+			_paint_rooms(img, _rect_px(r), 2)
+		"trafo":
+			_paint_trafo(img, _rect_px(r.grow_individual(-r.size.x * 0.12, -r.size.y * 0.45, -r.size.x * 0.12, 0)))
+		"tsa_off", "tsa_on", "gabinete", "escritorio", "camioneta":
 			_box(img, _rect_px(r.grow_individual(0, -r.size.y * 0.35, 0, 0)), Color8(150, 138, 112), C_INK)
 		"tanque":
-			var rr := _rect_px(r.grow_individual(0, -r.size.y * 0.3, 0, 0))
-			var c := Vector2(rr.get_center())
-			var rad: float = mini(rr.size.x, rr.size.y) / 2.0
-			for y in range(rr.position.y, rr.end.y):
-				for x in range(rr.position.x, rr.end.x):
-					var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
-					if d <= rad and Rect2i(Vector2i.ZERO, img.get_size()).has_point(Vector2i(x, y)):
-						img.set_pixel(x, y, C_INK if d > rad - 1.0 else Color8(176, 164, 136))
+			_paint_tank(img, _rect_px(r.grow_individual(0, -r.size.y * 0.3, 0, 0)))
 		"interruptor_potencia":
-			for k in range(-2, 3):
-				_dot(img, f + Vector2i(k, -1), C_BLUE_INK)
-				_dot(img, f + Vector2i(0, k - 1), C_BLUE_INK)
+			# Símbolo de interruptor: cuadro con diagonal, sobre su base
+			_box(img, Rect2i(f + Vector2i(-2, -4), Vector2i(5, 5)), C_PAPER_L, C_BLUE_INK)
+			for k in 3:
+				_dot(img, f + Vector2i(-1 + k, -1 - k), C_BLUE_INK)
 		"poste_on", "poste_off":
 			_dot(img, f, C_INK)
 			_dot(img, f + Vector2i(1, 0), C_INK)
+			_dot(img, f + Vector2i(0, -1), C_INK_L)
 		"porton_cerrado", "porton_abierto":
 			var g := _rect_px(Rect2(r.position.x, foot.y - 6, r.size.x, 6))
 			_box(img, g, Color8(176, 74, 50), Color8(120, 44, 30))
+
+
+## Nave industrial vista desde arriba: lámina acanalada, cumbrera al centro y fachada con portones.
+func _paint_nave(img: Image, r: Rect2i) -> void:
+	_box(img, r, Color8(184, 172, 144), C_INK)
+	var mid := r.position.y + r.size.y / 2
+	for y in range(r.position.y + 1, r.end.y - 1):
+		for x in range(r.position.x + 1, r.end.x - 1):
+			if (x - r.position.x) % 3 == 0:
+				_dot(img, Vector2i(x, y), Color8(160, 148, 120))
+	for x in range(r.position.x + 1, r.end.x - 1):
+		_dot(img, Vector2i(x, mid), C_INK_L)
+	# Fachada sur más oscura y portones abiertos
+	for x in range(r.position.x + 1, r.end.x - 1):
+		_dot(img, Vector2i(x, r.end.y - 2), Color8(120, 108, 88))
+	var doors := maxi(2, r.size.x / 30)
+	for i in doors:
+		var dx := r.position.x + int((i + 0.5) * r.size.x / doors) - 3
+		for k in 6:
+			_dot(img, Vector2i(dx + k, r.end.y - 1), C_PAPER_L)
+			_dot(img, Vector2i(dx + k, r.end.y - 2), C_PAPER_L)
+
+
+## Edificio con planta interior: cuartos, muros, puertas y ventanas.
+func _paint_rooms(img: Image, r: Rect2i, rooms: int) -> void:
+	_box(img, r, Color8(218, 208, 180), C_INK)
+	var hall := r.position.y + int(r.size.y * 0.62)
+	for x in range(r.position.x, r.end.x):
+		_dot(img, Vector2i(x, hall), C_INK)
+	for i in range(1, rooms):
+		var x := r.position.x + i * r.size.x / rooms
+		for y in range(r.position.y, hall):
+			_dot(img, Vector2i(x, y), C_INK)
+		# puerta de cada cuarto al pasillo
+		_dot(img, Vector2i(x - 3, hall), C_PAPER_L)
+		_dot(img, Vector2i(x - 4, hall), C_PAPER_L)
+	_dot(img, Vector2i(r.end.x - 4, hall), C_PAPER_L)
+	_dot(img, Vector2i(r.end.x - 5, hall), C_PAPER_L)
+	# Ventanas en el muro norte
+	for x in range(r.position.x + 3, r.end.x - 3, 5):
+		_dot(img, Vector2i(x, r.position.y), Color8(120, 150, 170))
+		_dot(img, Vector2i(x + 1, r.position.y), Color8(120, 150, 170))
+	# Puerta principal al centro de la fachada, con su abatimiento
+	var cx := r.position.x + r.size.x / 2
+	for k in range(-2, 3):
+		_dot(img, Vector2i(cx + k, r.end.y - 1), C_PAPER_L)
+	for k in 4:
+		_dot(img, Vector2i(cx - 2 + k, r.end.y - 2 - k), C_INK_L)
+
+
+## Transformador: tanque con aletas de radiador a los lados y tres boquillas arriba.
+func _paint_trafo(img: Image, r: Rect2i) -> void:
+	_box(img, r, Color8(150, 138, 112), C_INK)
+	for y in range(r.position.y + 1, r.end.y - 1, 2):
+		for k in 2:
+			_dot(img, Vector2i(r.position.x - 1 - k, y), C_INK)
+			_dot(img, Vector2i(r.end.x + k, y), C_INK)
+	for i in 3:
+		var bx := r.position.x + (i + 1) * r.size.x / 4
+		_dot(img, Vector2i(bx, r.position.y - 1), C_INK)
+		_dot(img, Vector2i(bx, r.position.y - 2), C_BLUE_INK)
+	# Símbolo de devanados (dos círculos encimados)
+	var c := Vector2(r.get_center())
+	for off in [-2.0, 2.0]:
+		for a in 16:
+			var p := c + Vector2(off, 0) + Vector2.from_angle(a * TAU / 16) * 2.6
+			_dot(img, Vector2i(p.round()), C_INK)
+
+
+func _paint_tank(img: Image, rr: Rect2i) -> void:
+	var c := Vector2(rr.get_center())
+	var rad: float = mini(rr.size.x, rr.size.y) / 2.0
+	for y in range(rr.position.y, rr.end.y):
+		for x in range(rr.position.x, rr.end.x):
+			var d := Vector2(x + 0.5, y + 0.5).distance_to(c)
+			if d <= rad:
+				var col := Color8(184, 172, 144)
+				if d > rad - 1.0:
+					col = C_INK
+				elif absf(d - rad * 0.55) < 0.5:
+					col = C_INK_L
+				_dot(img, Vector2i(x, y), col)
+	_dot(img, Vector2i(c.floor()), C_INK)
+	for k in 3:  # válvula de salida
+		_dot(img, Vector2i(int(c.x + rad + k), int(c.y)), C_INK)
 
 
 func _dot(img: Image, p: Vector2i, c: Color) -> void:
@@ -293,25 +383,29 @@ func _draw_open(off: Vector2) -> void:
 	var r := Rect2(PAPER.position + off, PAPER.size)
 	draw_rect(r.grow(1), C_OUT)
 	draw_texture(_paper_tex, r.position)
-	# Marco del plano y encabezado
-	draw_rect(Rect2(r.position + Vector2(5, 5), r.size - Vector2(10, 10)), C_INK_L, false, 1.0)
-	var titulo: String = _info.get("titulo", "PLANO DE EMERGENCIA")
-	draw_string(font, r.position + Vector2(10, 16), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
+	draw_rect(Rect2(r.position + Vector2(3, 3), r.size - Vector2(6, 6)), C_INK_L, false, 1.0)
 	if not _has_plan:
-		draw_string(font, r.position + Vector2(10, 40), "Sin plano de esta área.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
+		draw_string(font, r.position + Vector2(12, 30), "Sin plano de esta área.", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
 	else:
 		var pp := _plan_pos + off
-		draw_rect(Rect2(pp, _plan_tex.get_size()).grow(1), C_INK, false, 1.0)
+		var size := Vector2(_plan_tex.get_size())
+		draw_rect(Rect2(pp, size).grow(1), C_INK, false, 1.0)
 		draw_texture(_plan_tex, pp)
+		_draw_grid(pp, size, font)
+		_draw_lines(pp)
 		for e: Array in _info.get("etiquetas", []):
 			var p: Vector2 = pp + (e[0] as Vector2) * _scale
 			var txt: String = e[1]
 			var col := C_PEN if e.size() > 2 and e[2] == "peligro" else C_INK
 			var tw := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			var lx := clampf(p.x - tw / 2.0, pp.x + 2, pp.x + _plan_tex.get_width() - tw - 2)
-			var ly := clampf(p.y + 4, pp.y + 9, pp.y + _plan_tex.get_height() - 2)
+			var lx := clampf(p.x - tw / 2.0, pp.x + 2, pp.x + size.x - tw - 2)
+			var ly := clampf(p.y + 4, pp.y + 9, pp.y + size.y - 2)
 			draw_string(font, Vector2(lx, ly).round(), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, col)
+		_draw_crew(pp)
 		_draw_marks(pp)
+		_draw_compass(pp + Vector2(size.x - 12, 16), font)
+		_draw_scale_bar(Vector2(pp.x + 14, r.end.y - 5), font)
+	draw_string(font, Vector2(_plan_pos.x + off.x + 124, r.end.y - 4), "[M] Doblar mapa", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
 	_draw_side(r, font)
 	# Dobleces del papel encima de todo (el plano estuvo doblado en 3 x 2)
 	for i in [1, 2]:
@@ -321,6 +415,91 @@ func _draw_open(off: Vector2) -> void:
 	var y := roundf(r.position.y + r.size.y / 2.0)
 	draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), Color(0, 0, 0, 0.10), 1.0)
 	draw_line(Vector2(r.position.x, y + 1), Vector2(r.end.x, y + 1), Color(1, 1, 1, 0.10), 1.0)
+
+
+## Cuadrícula de referencia (A, B, C… / 1, 2, 3…) cada 10 m, como en los planos de obra.
+func _draw_grid(pp: Vector2, size: Vector2, font: Font) -> void:
+	var cell := 10.0 * 16.0 * _scale  # 10 tiles de 16 px = 10 m
+	var cols := int(ceil(size.x / cell))
+	var rows := int(ceil(size.y / cell))
+	for i in cols:
+		var x := pp.x + i * cell
+		if i > 0:
+			draw_line(Vector2(x, pp.y - 3), Vector2(x, pp.y - 1), C_INK_L, 1.0)
+		var cx := minf(x + cell / 2.0, pp.x + size.x - 3) - 3
+		draw_string(font, Vector2(cx, pp.y - 2).round(), char(65 + i), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
+	for j in rows:
+		var yy := pp.y + j * cell
+		if j > 0:
+			draw_line(Vector2(pp.x - 3, yy), Vector2(pp.x - 1, yy), C_INK_L, 1.0)
+		var cy := minf(yy + cell / 2.0, pp.y + size.y - 3) + 4
+		draw_string(font, Vector2(pp.x - 8, cy).round(), str(j + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
+
+
+## Trazos del plano que no son objetos: barras, cable subterráneo y ruta de evacuación.
+func _draw_lines(pp: Vector2) -> void:
+	for l: Dictionary in _info.get("lineas", []):
+		var pts := PackedVector2Array()
+		for p: Vector2 in l["puntos"]:
+			pts.append((pp + p * _scale).round() + Vector2(0.5, 0.5))
+		match l["tipo"]:
+			"barra":
+				draw_polyline(pts, C_BLUE_INK, 2.0)
+			"cable":
+				_dashed(pts, C_BLUE_INK, 2.0, 2.0)
+			"evacuacion":
+				_dashed(pts, Color8(46, 128, 70), 4.0, 2.0)
+				var a := pts[pts.size() - 1]
+				var d := (a - pts[pts.size() - 2]).normalized()
+				var n := Vector2(-d.y, d.x)
+				draw_colored_polygon(PackedVector2Array([a + d * 2, a - d * 4 + n * 3, a - d * 4 - n * 3]), Color8(46, 128, 70))
+
+
+func _dashed(pts: PackedVector2Array, col: Color, on: float, gap: float) -> void:
+	for i in pts.size() - 1:
+		var a := pts[i]
+		var b := pts[i + 1]
+		var len := a.distance_to(b)
+		var d := (b - a) / maxf(len, 0.001)
+		var s := 0.0
+		while s < len:
+			draw_line(a + d * s, a + d * minf(s + on, len), col, 1.0)
+			s += on + gap
+
+
+## Compañeros de la cuadrilla en vivo: punto azul; si ya se convirtieron, una X roja.
+func _draw_crew(pp: Vector2) -> void:
+	var crew: Variant = _level().get("workers")
+	if not crew is Array:
+		return
+	for w: Node2D in crew:
+		if not is_instance_valid(w):
+			continue
+		var p: Vector2 = (pp + w.global_position * _scale).round()
+		if w.get("zombie"):
+			draw_line(p + Vector2(-2, -2), p + Vector2(3, 3), C_PEN, 1.0)
+			draw_line(p + Vector2(-2, 2), p + Vector2(3, -3), C_PEN, 1.0)
+		else:
+			draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), C_OUT)
+			draw_rect(Rect2(p - Vector2(1, 1), Vector2(2, 2)), GameState.C_BLUE)
+
+
+func _draw_compass(n: Vector2, font: Font) -> void:
+	draw_circle(n + Vector2(0, -2), 7.0, Color(C_PAPER, 0.85))
+	draw_colored_polygon(PackedVector2Array([n + Vector2(0, -8), n + Vector2(3, 3), n + Vector2(0, 1)]), C_INK)
+	draw_polyline(PackedVector2Array([n + Vector2(0, -8), n + Vector2(-3, 3), n + Vector2(0, 1)]), C_INK, 1.0)
+	draw_string(font, n + Vector2(-2, -10), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
+
+
+## Escala gráfica en tramos de 5 m (los que quepan en unos 60 px).
+func _draw_scale_bar(o: Vector2, font: Font) -> void:
+	var seg := 5.0 * 16.0 * _scale
+	var n := maxi(1, int(60.0 / seg))
+	for i in n:
+		var rr := Rect2((o + Vector2(i * seg, -3)).round(), Vector2(roundf(seg), 3))
+		draw_rect(rr, C_INK if i % 2 == 0 else C_PAPER_L)
+		draw_rect(rr, C_INK, false, 1.0)
+	draw_string(font, o + Vector2(seg * n + 4, 1), "%d m" % (n * 5), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
 
 
 ## Objetivo encerrado con pluma roja y Leo marcado donde está parado.
@@ -345,50 +524,56 @@ func _draw_marks(pp: Vector2) -> void:
 
 
 func _draw_side(r: Rect2, font: Font) -> void:
-	var x := r.position.x + 266
-	var y := r.position.y + 22
-	# Rosa de los vientos
-	var n := Vector2(x + 106, y + 14)
-	draw_colored_polygon(PackedVector2Array([n + Vector2(0, -10), n + Vector2(4, 4), n + Vector2(0, 1)]), C_INK)
-	draw_polyline(PackedVector2Array([n + Vector2(0, -10), n + Vector2(-4, 4), n + Vector2(0, 1)]), C_INK, 1.0)
-	draw_string(font, n + Vector2(-3, -12), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	draw_string(font, Vector2(x, y + 4), "SIMBOLOGÍA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 14
-	# Leo
-	draw_rect(Rect2(x, y - 5, 6, 6), C_OUT)
-	draw_rect(Rect2(x + 1, y - 4, 4, 4), GameState.C_YELLOW)
-	draw_string(font, Vector2(x + 10, y + 1), "Leo (tú)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 12
-	draw_arc(Vector2(x + 3, y - 2), 4.0, 0, TAU, 12, C_PEN, 1.0)
-	draw_string(font, Vector2(x + 10, y + 1), "Objetivo", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 12
-	draw_rect(Rect2(x, y - 5, 7, 6), Color8(176, 164, 136))
-	draw_rect(Rect2(x, y - 5, 7, 6), C_INK, false, 1.0)
-	draw_string(font, Vector2(x + 10, y + 1), "Edificio", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 12
-	for k in 4:
-		draw_rect(Rect2(x + k * 2, y - 3 + (k % 2), 1, 1), C_INK)
-	draw_string(font, Vector2(x + 10, y + 1), "Malla ciclónica", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 12
-	draw_rect(Rect2(x, y - 5, 7, 6), Color8(170, 160, 138))
-	draw_string(font, Vector2(x + 10, y + 1), "Camino", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	y += 12
-	draw_line(Vector2(x, y - 2), Vector2(x + 6, y - 2), C_BLUE_INK, 1.0)
-	draw_line(Vector2(x + 3, y - 5), Vector2(x + 3, y + 1), C_BLUE_INK, 1.0)
-	draw_string(font, Vector2(x + 10, y + 1), "Interruptor", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	# Objetivo actual, escrito a mano
-	y += 20
+	var x := r.position.x + SIDE_X
+	var w := r.size.x - SIDE_X - 8
+	var y := r.position.y + 15
+	draw_string(font, Vector2(x, y), _info.get("titulo", "PLANO"), HORIZONTAL_ALIGNMENT_LEFT, w, 12, C_INK)
+	draw_multiline_string(font, Vector2(x, y + 11), _info.get("subtitulo", ""), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 2, C_INK_L)
+	y += 36
+	draw_line(Vector2(x, y - 8), Vector2(x + w, y - 8), C_INK_L, 1.0)
+	var items: Array = ["leo", "objetivo", "edificio", "malla", "interruptor"] + _info.get("simbologia", [])
+	for it: String in items:
+		_legend_icon(it, Vector2(x, y))
+		draw_string(font, Vector2(x + 10, y + 1), LEGEND[it], HORIZONTAL_ALIGNMENT_LEFT, w - 10, 12, C_INK)
+		y += 9
+	y += 8
 	draw_string(font, Vector2(x, y), "PENDIENTE:", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_PEN)
-	draw_multiline_string(font, Vector2(x, y + 12), Quest.current_text(), HORIZONTAL_ALIGNMENT_LEFT,
-		116, 12, 4, C_BLUE_INK)
+	draw_multiline_string(font, Vector2(x, y + 11), Quest.current_text(), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 4, C_BLUE_INK)
 	# Cuadro de datos del plano
-	var tb := Rect2(x - 2, r.end.y - 44, 120, 36)
+	var tb := Rect2(x - 2, r.end.y - 32, w + 4, 24)
 	draw_rect(tb, C_INK_L, false, 1.0)
-	draw_line(Vector2(tb.position.x, tb.position.y + 12), Vector2(tb.end.x, tb.position.y + 12), C_INK_L, 1.0)
-	draw_string(font, tb.position + Vector2(3, 10), "CFE · S.E. ATEMAJAC", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
-	draw_string(font, tb.position + Vector2(3, 22), "Energía: %d/%d" % [PowerGrid.level(), PowerGrid.TOTAL],
+	draw_string(font, tb.position + Vector2(3, 10), "S.E. ATEMAJAC", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK)
+	draw_string(font, tb.position + Vector2(3, 21), "Energía %d/%d" % [PowerGrid.level(), PowerGrid.TOTAL],
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
-	draw_string(font, tb.position + Vector2(3, 33), "[M] Doblar mapa", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_INK_L)
+
+
+func _legend_icon(it: String, p: Vector2) -> void:
+	match it:
+		"leo":
+			draw_rect(Rect2(p + Vector2(0, -5), Vector2(6, 6)), C_OUT)
+			draw_rect(Rect2(p + Vector2(1, -4), Vector2(4, 4)), GameState.C_YELLOW)
+		"objetivo":
+			draw_arc(p + Vector2(3, -2), 3.5, 0, TAU, 12, C_PEN, 1.0)
+		"edificio":
+			draw_rect(Rect2(p + Vector2(0, -5), Vector2(7, 6)), Color8(184, 172, 144))
+			draw_rect(Rect2(p + Vector2(0, -5), Vector2(7, 6)), C_INK, false, 1.0)
+		"malla":
+			for k in 4:
+				draw_rect(Rect2(p + Vector2(k * 2, -3 + (k % 2)), Vector2(1, 1)), C_INK)
+		"interruptor":
+			draw_rect(Rect2(p + Vector2(1, -5), Vector2(5, 5)), C_BLUE_INK, false, 1.0)
+			draw_line(p + Vector2(1, 0), p + Vector2(6, -5), C_BLUE_INK, 1.0)
+		"barra":
+			draw_line(p + Vector2(0, -2), p + Vector2(7, -2), C_BLUE_INK, 2.0)
+		"cable":
+			_dashed(PackedVector2Array([p + Vector2(0, -2), p + Vector2(8, -2)]), C_BLUE_INK, 2.0, 2.0)
+		"evacuacion":
+			_dashed(PackedVector2Array([p + Vector2(0, -2), p + Vector2(8, -2)]), Color8(46, 128, 70), 3.0, 1.0)
+		"cuadrilla":
+			draw_rect(Rect2(p + Vector2(1, -4), Vector2(4, 4)), C_OUT)
+			draw_rect(Rect2(p + Vector2(2, -3), Vector2(2, 2)), GameState.C_BLUE)
+		"peligro":
+			draw_string(get_theme_default_font(), p + Vector2(1, 1), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_PEN)
 
 
 ## Manos de Leo (guantes amarillos) sujetando las esquinas inferiores del papel.

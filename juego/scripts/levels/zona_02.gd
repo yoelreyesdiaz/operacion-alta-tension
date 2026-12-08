@@ -502,18 +502,36 @@ func _trigger(rect: Rect2, on_enter: Callable) -> Area2D:
 func map_info() -> Dictionary:
 	var targets := {"entrada": ZONE_A.get_center(), "carrera": ZONE_B.get_center(), "huida": BUILDING_DOOR}
 	return {
-		"titulo": "PLANO ZONA 2 · PATIO DE INTERRUPTORES",
-		"objetivo": targets.get(state),
+		"titulo": "PLANO · ZONA 2",
+		"subtitulo": "Patio de interruptores",
+		"simbologia": ["barra", "cable", "evacuacion", "cuadrilla"],
+		"lineas": [
+			# Barras colectoras sobre cada fila de interruptores
+			{"tipo": "barra", "puntos": [Vector2(60, 506), Vector2(400, 506)]},
+			{"tipo": "barra", "puntos": [Vector2(60, 576), Vector2(400, 576)]},
+			# Cable subterráneo de los transformadores a las barras
+			{"tipo": "cable", "puntos": [Vector2(368, 330), Vector2(368, 412), Vector2(592, 412), Vector2(592, 330)]},
+			{"tipo": "cable", "puntos": [Vector2(480, 330), Vector2(480, 412)]},
+			{"tipo": "cable", "puntos": [Vector2(368, 412), Vector2(368, 506)]},
+			{"tipo": "cable", "puntos": [Vector2(400, 506), Vector2(400, 576)]},
+			# Ruta de evacuación: por el camino al frente de la oficina
+			{"tipo": "evacuacion", "puntos": [Vector2(504, 396), Vector2(504, 592), Vector2(768, 592), Vector2(768, 566)]},
+		],
 		"etiquetas": [
 			[Vector2(220, 100), "NAVE 1"],
 			[Vector2(740, 100), "NAVE 2"],
-			[Vector2(480, 214), "NAVE DE SERVICIO"],
-			[Vector2(480, 340), "TRANSFORMADORES"],
-			[Vector2(96, 365), "CASETAS"],
-			[Vector2(880, 450), "TANQUES"],
-			[Vector2(230, 500), "INTERRUPTORES"],
-			[Vector2(768, 580), "OFICINA"],
-			[Vector2(600, 620), "PORTÓN"],
+			[Vector2(480, 200), "NAVE DE SERVICIO"],
+			[Vector2(368, 350), "T-1"],
+			[Vector2(480, 350), "T-2"],
+			[Vector2(592, 350), "T-3"],
+			[Vector2(96, 276), "CASETA A"],
+			[Vector2(96, 366), "CASETA B"],
+			[Vector2(826, 292), "TQ-1"],
+			[Vector2(866, 352), "TQ-2"],
+			[Vector2(826, 412), "TQ-3"],
+			[Vector2(230, 546), "INTERRUPTORES"],
+			[Vector2(768, 500), "OFICINA"],
+			[Vector2(600, 620), "ACCESO"],
 		],
 	}
 
