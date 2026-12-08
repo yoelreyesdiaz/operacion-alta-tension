@@ -8,6 +8,20 @@ extends CharacterBody2D
 const SHEET := preload("res://assets/sprites/trabajador.png")
 const FW := 20
 const FH := 24
+## IA de zombi (v1: vista con paredes).
+## Ve a Leo hasta VIEW_RADIUS si nada sólido lo tapa; a menos de NEAR_RADIUS lo nota siempre.
+const VIEW_RADIUS := 210.0
+const NEAR_RADIUS := 40.0
+## Al perderlo de vista va al último punto donde lo vio y lo busca este tiempo.
+const SEARCH_TIME := 2.0
+## Deambular: velocidad lenta y qué tan lejos se aleja de donde se levantó.
+const WANDER_SPEED := 26.0
+const WANDER_RANGE := 48.0
+## Lo que no tapa la vista: la malla ciclónica (tile) y objetos delgados (postes, señales).
+const MALLA_ATLAS := Vector2i(7, 0)
+const THIN_PROP := 24.0
+
+enum Estado { DEAMBULAR, PERSEGUIR, BUSCAR }
 
 var fallen := false
 var zombie := false
@@ -24,6 +38,15 @@ var _charge_t := 0.0
 var _charge_len := 0.0
 ## Humo de la ropa quemada tras la transformación.
 var _smoke_t := 0.0
+## Estado de la IA, punto de origen y destino actual al deambular.
+var estado := Estado.DEAMBULAR
+var home := Vector2.ZERO
+var _wander_to := Vector2.ZERO
+var _wander_wait := 0.0
+## Si en este cuadro ve a Leo, y dónde lo vio por última vez.
+var sees := false
+var last_seen := Vector2.ZERO
+var _search_t := 0.0
 
 
 func _ready() -> void:
@@ -134,6 +157,7 @@ func rise() -> void:
 	fallen = false
 	_glow.color = Color(0.4, 0.75, 1.0)
 	_glow.position = Vector2(0, -16)
+	reset_ai(global_position)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(_sprite, "rotation", 0.0, 0.6).set_trans(Tween.TRANS_BACK)
 	tw.tween_property(_sprite, "position", Vector2(0, -FH / 2.0 + 2), 0.6)
@@ -147,6 +171,100 @@ func chase(target: Vector2) -> void:
 	_sprite.flip_h = _side and to.x < 0.0
 	velocity = to.normalized() * speed
 	move_and_slide()
+
+
+## Reinicia la IA: vuelve a deambular alrededor de `origin`.
+func reset_ai(origin: Vector2) -> void:
+	estado = Estado.DEAMBULAR
+	home = origin
+	_wander_to = origin
+	_wander_wait = _rng.randf_range(0.2, 1.0)
+
+
+## Un paso de IA: si ve a Leo lo persigue; si lo pierde de vista va a donde lo vio por
+## última vez, busca SEARCH_TIME segundos y vuelve a deambular ahí.
+func think(target: Vector2, chase_speed: float, delta: float) -> void:
+	sees = can_see(target)
+	if sees:
+		estado = Estado.PERSEGUIR
+		last_seen = target
+	elif estado == Estado.PERSEGUIR:
+		estado = Estado.BUSCAR
+		_search_t = SEARCH_TIME
+	match estado:
+		Estado.PERSEGUIR:
+			speed = chase_speed
+			chase(target)
+		Estado.BUSCAR:
+			if global_position.distance_to(last_seen) > 4.0 and get_slide_collision_count() == 0:
+				speed = chase_speed
+				chase(last_seen)
+			else:
+				stop()
+				_search_t -= delta
+				if _search_t <= 0.0:
+					reset_ai(global_position)
+		_:
+			_wander(delta)
+
+
+## ¿Ve a `target`? Cerca siempre; lejos sólo dentro de VIEW_RADIUS y con línea de vista.
+func can_see(target: Vector2) -> bool:
+	var d := global_position.distance_to(target)
+	if d < NEAR_RADIUS:
+		return true
+	if d > VIEW_RADIUS:
+		return false
+	return _line_clear(target)
+
+
+## Rayo de la vista contra lo sólido (capa 1). Atraviesa la malla y los objetos delgados.
+func _line_clear(target: Vector2) -> bool:
+	var space := get_world_2d().direct_space_state
+	var from := global_position
+	var dir := (target - from).normalized()
+	var ex: Array[RID] = [get_rid()]
+	for i in 12:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, target, 1, ex))
+		if hit.is_empty() or hit["collider"] is Player:
+			return true
+		var c: Object = hit["collider"]
+		var pos: Vector2 = hit["position"]
+		if c is TileMapLayer:
+			var tm := c as TileMapLayer
+			var cell := tm.local_to_map(tm.to_local(pos + dir * 1.0))
+			if tm.get_cell_atlas_coords(cell) != MALLA_ATLAS:
+				return false
+			from = pos + dir * 2.0  # sigue del otro lado del alambre
+		elif _is_thin(c):
+			ex.append(hit["rid"])
+		else:
+			return false
+	return false
+
+
+func _is_thin(c: Object) -> bool:
+	if not c is CollisionObject2D:
+		return false
+	for k in (c as Node).get_children():
+		if k is CollisionShape2D and k.shape is RectangleShape2D:
+			return (k.shape as RectangleShape2D).size.x < THIN_PROP
+	return false
+
+
+func _wander(delta: float) -> void:
+	if _wander_wait > 0.0:
+		_wander_wait -= delta
+		stop()
+		return
+	if global_position.distance_to(_wander_to) < 3.0:
+		_wander_to = home + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(10.0, WANDER_RANGE)
+		_wander_wait = _rng.randf_range(0.6, 1.8)
+		return
+	speed = WANDER_SPEED
+	chase(_wander_to)
+	if get_slide_collision_count() > 0:  # chocó: escoge otro punto
+		_wander_to = global_position
 
 
 func stop() -> void:

@@ -254,8 +254,7 @@ func _physics_process(delta: float) -> void:
 	_huida_t += delta
 	var sp := ZOMBIE_SPEED * clampf(_huida_t / ZOMBIE_RAMP, 0.0, 1.0)
 	for w in workers:
-		w.speed = sp
-		w.chase(_player.global_position)
+		w.think(_player.global_position, sp, delta)
 		if w.global_position.distance_to(_player.global_position) < CATCH_RADIUS:
 			_caught()
 			return
@@ -275,6 +274,7 @@ func _caught() -> void:
 	_player.camera.reset_smoothing()
 	for i in workers.size():
 		workers[i].global_position = zombie_start[i]
+		workers[i].reset_ai(zombie_start[i])
 	restarts += 1
 	_huida_t = 0.0
 	await Transition.fade_in(0.4)
