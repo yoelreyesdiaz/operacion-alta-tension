@@ -498,6 +498,26 @@ func _trigger(rect: Rect2, on_enter: Callable) -> Area2D:
 
 
 # ------------------------------------------------------------------ mapa
+## Datos para el plano de papel (map_panel): título, objetivo actual y rótulos en coordenadas de mundo.
+func map_info() -> Dictionary:
+	var targets := {"entrada": ZONE_A.get_center(), "carrera": ZONE_B.get_center(), "huida": BUILDING_DOOR}
+	return {
+		"titulo": "PLANO ZONA 2 · PATIO DE INTERRUPTORES",
+		"objetivo": targets.get(state),
+		"etiquetas": [
+			[Vector2(220, 100), "NAVE 1"],
+			[Vector2(740, 100), "NAVE 2"],
+			[Vector2(480, 214), "NAVE DE SERVICIO"],
+			[Vector2(480, 340), "TRANSFORMADORES"],
+			[Vector2(96, 365), "CASETAS"],
+			[Vector2(880, 450), "TANQUES"],
+			[Vector2(230, 500), "INTERRUPTORES"],
+			[Vector2(768, 580), "OFICINA"],
+			[Vector2(600, 620), "PORTÓN"],
+		],
+	}
+
+
 func _build_tiles() -> void:
 	var ts := TileSet.new()
 	ts.tile_size = Vector2i(T, T)

@@ -86,6 +86,24 @@ func _process(delta: float) -> void:
 
 
 # ------------------------------------------------------------------ mapa
+## Datos para el plano de papel (map_panel): título, objetivo actual y rótulos en coordenadas de mundo.
+func map_info() -> Dictionary:
+	var targets := {"porton": Vector2(272, 64), "herramientas": Vector2(272, 262), "tablero": Vector2(376, 116),
+		"fusibles": Vector2(168, 132), "reparar": Vector2(376, 116), "abrir": Vector2(272, 64)}
+	return {
+		"titulo": "PLANO ZONA 1 · ENTRADA Y CASETA",
+		"objetivo": targets.get(Quest.current_id()),
+		"etiquetas": [
+			[Vector2(272, 26), "AL PATIO (ZONA 2)"],
+			[Vector2(128, 160), "CASETA"],
+			[Vector2(362, 146), "TSA-01"],
+			[Vector2(462, 128), "TR"],
+			[Vector2(272, 314), "CAMIONETA"],
+			[Vector2(420, 222), "CABLE CAÍDO", "peligro"],
+		],
+	}
+
+
 func _build_tiles() -> void:
 	var ts := TileSet.new()
 	ts.tile_size = Vector2i(T, T)
