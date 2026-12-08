@@ -27,6 +27,9 @@ const BUILDING_DOOR := Vector2(768, 556)
 const ZONE_A := Rect2(352, 488, 288, 24)
 const ZONE_B := Rect2(428, 364, 104, 22)
 const ZONE_C := Rect2(752, 560, 32, 16)
+## Áreas cerradas: adentro los zombis ven menos (Companero.INTERIOR_K).
+## El patio de interruptores: malla, pórticos y equipo por todos lados, sin postes de luz.
+const INTERIORES := [Rect2(32, 480, 384, 144)]
 const HUIDA_START := Vector2(480, 440)
 const WORK_POS := [Vector2(466, 276), Vector2(496, 276), Vector2(434, 326), Vector2(526, 326), Vector2(458, 342)]
 const FALL_POS := [Vector2(444, 344), Vector2(514, 346), Vector2(420, 336), Vector2(542, 338), Vector2(480, 358)]
@@ -138,6 +141,13 @@ func _exit_tree() -> void:
 	AudioManager.stop_loops()
 
 
+func is_interior(pos: Vector2) -> bool:
+	for r: Rect2 in INTERIORES:
+		if r.has_point(pos):
+			return true
+	return false
+
+
 func _set_state(s: String) -> void:
 	state = s
 	state_changed.emit(s)
@@ -245,6 +255,8 @@ func _begin_huida() -> void:
 	AudioManager.fade_loop("musica_tension", -10.0, 0.8)
 	AudioManager.pitch_loop("musica_tension", 1.45, 0.8)
 	GameState.notify("Mantén [SHIFT] para correr")
+	for w in workers:
+		w.hunt(_player.global_position)
 	_set_state("huida")
 
 
@@ -254,8 +266,7 @@ func _physics_process(delta: float) -> void:
 	_huida_t += delta
 	var sp := ZOMBIE_SPEED * clampf(_huida_t / ZOMBIE_RAMP, 0.0, 1.0)
 	for w in workers:
-		w.speed = sp
-		w.chase(_player.global_position)
+		w.think(_player.global_position, sp, delta, _player.velocity)
 		if w.global_position.distance_to(_player.global_position) < CATCH_RADIUS:
 			_caught()
 			return
@@ -275,6 +286,8 @@ func _caught() -> void:
 	_player.camera.reset_smoothing()
 	for i in workers.size():
 		workers[i].global_position = zombie_start[i]
+		workers[i].reset_ai(zombie_start[i])
+		workers[i].hunt(HUIDA_START)
 	restarts += 1
 	_huida_t = 0.0
 	await Transition.fade_in(0.4)
