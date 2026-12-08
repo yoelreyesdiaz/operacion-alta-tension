@@ -82,6 +82,10 @@ var _look_t := 0.0
 var look_dir := Vector2.DOWN
 var heard := false
 var _level: Node
+## Edificio (sight): cuándo lo vio por última vez, fin de la alerta y fin de la búsqueda.
+var _seen_at := -INF
+var _alert_until := 0.0
+var _search_end := 0.0
 var _unseen_t := 0.0
 var _target_vel := Vector2.ZERO
 ## Edificio: puntos que sigue (`follow`) o el siguiente punto de su ronda (`roam`).
@@ -370,7 +374,7 @@ func _alert(target: Vector2) -> void:
 	AudioManager.play("chispa", -16.0, 0.3)
 	# Avisa a los de la cuadrilla que estén cerca: van a ver.
 	for c in get_parent().get_children():
-		if c != self and c is Companero and c.zombie and global_position.distance_to(c.global_position) < CALL_RADIUS:
+		if c != self and c is Companero and c.zombie and c.visible and global_position.distance_to(c.global_position) < CALL_RADIUS:
 			if c.estado == Estado.DEAMBULAR or c.estado == Estado.BUSCAR:
 				c.investigate(target)
 
@@ -486,6 +490,44 @@ func stop() -> void:
 	_unpound()
 
 
+## Edificio: la misma vista que en el patio (muros, puertas cerradas y alcance de interior),
+## pero el nivel lo mueve por las rutas de los cuartos. Devuelve a dónde debe ir por lo que vio:
+## su propia posición si se queda quieto (alertándose o mirando alrededor), o Vector2.INF si no
+## ha visto nada (el nivel decide: carnadas o cuarto de seguridad).
+func sight(target: Vector2, dt: float) -> Vector2:
+	sees = can_see(target)
+	if sees:
+		last_seen = target
+		_seen_at = _t
+		if estado == Estado.DEAMBULAR or estado == Estado.BUSCAR or estado == Estado.INVESTIGAR:
+			_alert(target)
+			_alert_until = _t + ALERT_TIME
+	match estado:
+		Estado.ALERTA:
+			_face(last_seen)
+			if _t < _alert_until:
+				return global_position
+			estado = Estado.PERSEGUIR if sees else Estado.BUSCAR
+			_search_end = 0.0
+			return last_seen
+		Estado.PERSEGUIR:
+			if sees or _t - _seen_at < MEMORY_TIME:
+				return last_seen
+			estado = Estado.BUSCAR  # lo perdió: va a donde lo vio por última vez
+			_search_end = 0.0
+			return last_seen
+		Estado.BUSCAR, Estado.INVESTIGAR:
+			if global_position.distance_to(last_seen) > 6.0 and _search_end == 0.0:
+				return last_seen
+			if _search_end == 0.0:
+				_search_end = _t + SEARCH_TIME
+			if _t < _search_end:
+				_look_around(dt)
+				return global_position
+			reset_ai(global_position)  # se rinde: vuelve a lo que estaba haciendo
+	return Vector2.INF
+
+
 ## Edificio: camina por los puntos de `r` (p. ej. una ruta de MapaCuartos), sin física.
 func follow(r: PackedVector2Array) -> void:
 	route = r
@@ -537,6 +579,7 @@ func _physics_process(delta: float) -> void:
 			_roam_wait = _rng.randf_range(0.4, 1.4)
 		return
 	_walking = true
+	look_dir = to.normalized()
 	_side = absf(to.x) > absf(to.y)
 	_sprite.flip_h = _side and to.x < 0.0
 	velocity = to / to.length() * speed

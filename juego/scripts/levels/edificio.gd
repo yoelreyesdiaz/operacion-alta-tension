@@ -54,6 +54,8 @@ const ACCESO_SPOTS := [Vector2(760, 322), Vector2(800, 346), Vector2(848, 322), 
 ## Caminar (62) > carnada (50) > sin carnada (30): Leo siempre les gana caminando.
 const ZOMBIE_SPEED := 50.0
 const ZOMBIE_SLOW := 30.0
+## Si lo ven (Companero.sight) dejan la carnada y van tras él, pero caminando Leo sigue ganando.
+const ZOMBIE_SEE := 56.0
 const CATCH_RADIUS := 12.0
 const THINK := 0.25
 const SWITCH_TIME := 0.5
@@ -385,6 +387,8 @@ func _update_puzzle(delta: float) -> void:
 ## hay, lento al cuarto de seguridad (tras Leo si puede llegar, o a golpear la puerta).
 func _think(z: Companero) -> void:
 	var pos := z.global_position
+	if _chase_on_sight(z):
+		return
 	var goal := "seguridad"
 	var best := INF
 	for id: String in zonas.lures_on():
@@ -429,6 +433,42 @@ func _think(z: Companero) -> void:
 		z.follow(MAPA.expand_route(pos, r))  # nueva ruta por las puertas (Leo cambió de cuarto)
 	else:  # sigue la misma ruta, pero hacia donde está Leo ahora (mismo cuarto)
 		z.route[z.route.size() - 1] = target
+
+
+## Todo el edificio es interior: los compañeros ven menos (Companero.INTERIOR_K).
+func is_interior(_pos: Vector2) -> bool:
+	return true
+
+
+## Vista: si lo ve, se alerta y lo persigue por las puertas; si lo pierde, lo busca donde lo
+## vio y luego vuelve a lo suyo. Devuelve false si no vio nada (decide la carnada o el cuarto).
+func _chase_on_sight(z: Companero) -> bool:
+	if not z.visible:
+		return false
+	var aim := z.sight(_player.global_position, THINK)
+	if aim == Vector2.INF:
+		return false
+	var pos := z.global_position
+	z.goal = "vista"  # al volver a lo suyo recalcula la ruta
+	if aim.distance_to(pos) < 1.0:
+		z.stop()
+		return true
+	z.speed = ZOMBIE_SEE
+	var here := mapa.room_at(pos)
+	var there := mapa.room_at(aim)
+	if (here != "" and here == there) or (there == "" and pos.distance_to(aim) < 40.0):
+		z.follow(PackedVector2Array([aim]))  # mismo cuarto (o ya en la puerta): directo
+		return true
+	var last := Vector2.INF if z.route.is_empty() else z.route[z.route.size() - 1]
+	if not z.route.is_empty() and not z.roaming() and mapa.room_at(last) == there:
+		z.route[z.route.size() - 1] = aim  # misma ruta por las puertas, hacia donde está ahora
+		return true
+	var r := mapa.route(pos, aim)
+	if r.is_empty():  # puerta cerrada de por medio: no puede seguirlo
+		z.reset_ai(pos)
+		return false
+	z.follow(MAPA.expand_route(pos, r))
+	return true
 
 
 func _route_len(from: Vector2, r: PackedVector2Array) -> float:
@@ -655,6 +695,7 @@ func _caught() -> void:
 	for i in zombies.size():
 		zombies[i].global_position = ACCESO_SPOTS[i]
 		zombies[i].goal = ""
+		zombies[i].reset_ai(ACCESO_SPOTS[i])
 	_player.global_position = TABLERO_FOOT + Vector2(0, 18)
 	_player.facing = "up"
 	_player.camera.reset_smoothing()
