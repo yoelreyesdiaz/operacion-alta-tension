@@ -435,6 +435,61 @@ func _think(z: Companero) -> void:
 		z.route[z.route.size() - 1] = target
 
 
+## Nombres de los cuartos en el plano.
+const ROOM_NAMES := {"taller": "TALLER", "bodega": "BODEGA", "pasillo_norte": "PASILLO",
+	"sala_control": "SALA DE CONTROL", "comedor": "COMEDOR", "vestibulo": "VESTÍBULO",
+	"maquinas": "MÁQUINAS", "oficina": "OFICINA", "seguridad": "SEGURIDAD", "acceso": "ACCESO",
+	"entrada": "ENTRADA"}
+
+
+## Plano para el mapa de papel: cuartos, puertas (abiertas o cerradas), cámaras, cuartos con
+## luz, compañeros y el objetivo de cada parte.
+func map_info() -> Dictionary:
+	var labels := []
+	for id: String in ROOM_NAMES:
+		labels.append([mapa.center(id) + Vector2(0, -10), ROOM_NAMES[id]])
+	var doors := []
+	for d: Dictionary in MAPA.DOORS:
+		var key := [String(d["a"]), String(d["b"])]
+		var open := true
+		if "sala_control" in key:
+			open = _control_door.collision_layer == 0
+		elif "seguridad" in key and "vestibulo" in key:
+			open = not door_closed()
+		elif "entrada" in key:
+			open = _door.collision_layer == 0
+		doors.append([MAPA.door_pos(d), open])
+	var cams := []
+	for c: Array in MAPA.CAMS:
+		cams.append(mapa.rect(c[0]).position + Vector2(10, 10))
+	var lit := []
+	for id: String in lit_rooms():
+		lit.append(mapa.rect(id))
+	var target: Variant = null
+	match state:
+		"pasillo", "abriendo":
+			target = DOOR_FOOT
+		"seguridad", "presentacion":
+			target = mapa.center("seguridad")
+		"arranque", "atrapado":
+			target = TABLERO_FOOT
+		"control":
+			target = CONTROL_DOOR
+		"maniobra":
+			target = STATION_FOOT[mini(maniobra_step, STATIONS.size() - 1)]
+	return {
+		"titulo": "PLANO · EDIF.",
+		"subtitulo": "Edificio de control (interior)",
+		"basicos": ["leo", "objetivo"],
+		"simbologia": ["luz", "puerta", "cerrada", "camara", "cuadrilla"],
+		"etiquetas": labels,
+		"puertas": doors,
+		"camaras": cams,
+		"luz": lit,
+		"objetivo": target,
+	}
+
+
 ## Todo el edificio es interior: los compañeros ven menos (Companero.INTERIOR_K).
 func is_interior(_pos: Vector2) -> bool:
 	return true

@@ -8,7 +8,12 @@ const PLAN_BOX := Rect2(17, 16, 300, 200)  # área del dibujo dentro del papel
 const SIDE_X := 322  # columna de simbología (desde el borde del papel)
 const LEGEND := {"leo": "Leo (tú)", "objetivo": "Objetivo", "edificio": "Edificio", "malla": "Malla",
 	"interruptor": "Interruptor", "barra": "Barra", "cable": "Cable subt.", "evacuacion": "Evacuación",
-	"cuadrilla": "Cuadrilla", "peligro": "Peligro"}
+	"cuadrilla": "Cuadrilla", "peligro": "Peligro", "luz": "Con luz", "puerta": "Puerta",
+	"cerrada": "Cerrada", "camara": "Cámara"}
+## Muebles y equipo de interiores: se dibujan como un rectángulo en planta.
+const FURNITURE := ["banco_taller", "maquina", "estante", "cajas", "archivero", "rack", "consola",
+	"consola_seguridad", "mesa_comedor", "tablero_zonas", "medidor", "principal_on", "principal_off",
+	"rack_tierras", "cuchillas_cerradas", "cuchillas_abiertas", "silla"]
 const OPEN_TIME := 0.55
 const CLOSE_SPEED := 1.7
 
@@ -187,6 +192,8 @@ func _paint_prop(img: Image, s: Sprite2D, foot: Vector2) -> void:
 			_paint_trafo(img, _rect_px(r.grow_individual(-r.size.x * 0.12, -r.size.y * 0.45, -r.size.x * 0.12, 0)))
 		"tsa_off", "tsa_on", "gabinete", "escritorio", "camioneta":
 			_box(img, _rect_px(r.grow_individual(0, -r.size.y * 0.35, 0, 0)), Color8(150, 138, 112), C_INK)
+		_ when name in FURNITURE:
+			_box(img, _rect_px(r.grow_individual(0, -r.size.y * 0.4, 0, 0)), Color8(184, 170, 140), C_INK_L)
 		"tanque":
 			_paint_tank(img, _rect_px(r.grow_individual(0, -r.size.y * 0.3, 0, 0)))
 		"interruptor_potencia":
@@ -393,6 +400,7 @@ func _draw_open(off: Vector2) -> void:
 		draw_texture(_plan_tex, pp)
 		_draw_grid(pp, size, font)
 		_draw_lines(pp)
+		_draw_interior(pp)
 		for e: Array in _info.get("etiquetas", []):
 			var p: Vector2 = pp + (e[0] as Vector2) * _scale
 			var txt: String = e[1]
@@ -455,6 +463,32 @@ func _draw_lines(pp: Vector2) -> void:
 				draw_colored_polygon(PackedVector2Array([a + d * 2, a - d * 4 + n * 3, a - d * 4 - n * 3]), Color8(46, 128, 70))
 
 
+## Interiores: cuartos con luz (rayado amarillo), puertas abiertas/cerradas y cámaras.
+func _draw_interior(pp: Vector2) -> void:
+	for r: Rect2 in _info.get("luz", []):
+		var rr := Rect2((pp + r.position * _scale).round(), (r.size * _scale).round())
+		draw_rect(rr, Color(1.0, 0.85, 0.25, 0.22))
+		var k := 0.0
+		while k < rr.size.x + rr.size.y:
+			var a := rr.position + Vector2(minf(k, rr.size.x), maxf(0.0, k - rr.size.x))
+			var b := rr.position + Vector2(maxf(0.0, k - rr.size.y), minf(k, rr.size.y))
+			draw_line(a, b, Color(0.85, 0.62, 0.1, 0.35), 1.0)
+			k += 6.0
+	for d: Array in _info.get("puertas", []):
+		var p: Vector2 = (pp + (d[0] as Vector2) * _scale).round()
+		if d[1]:
+			draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Color8(46, 128, 70), false, 1.0)
+		else:
+			draw_rect(Rect2(p - Vector2(3, 2), Vector2(6, 4)), C_PEN)
+	for c: Vector2 in _info.get("camaras", []):
+		_cam_icon((pp + c * _scale).round())
+
+
+func _cam_icon(p: Vector2) -> void:
+	draw_rect(Rect2(p + Vector2(-3, -2), Vector2(5, 4)), C_BLUE_INK)
+	draw_colored_polygon(PackedVector2Array([p + Vector2(2, -1), p + Vector2(4, -3), p + Vector2(4, 3), p + Vector2(2, 1)]), C_BLUE_INK)
+
+
 func _dashed(pts: PackedVector2Array, col: Color, on: float, gap: float) -> void:
 	for i in pts.size() - 1:
 		var a := pts[i]
@@ -471,9 +505,11 @@ func _dashed(pts: PackedVector2Array, col: Color, on: float, gap: float) -> void
 func _draw_crew(pp: Vector2) -> void:
 	var crew: Variant = _level().get("workers")
 	if not crew is Array:
+		crew = _level().get("zombies")  # edificio
+	if not crew is Array:
 		return
 	for w: Node2D in crew:
-		if not is_instance_valid(w):
+		if not is_instance_valid(w) or not w.visible:
 			continue
 		var p: Vector2 = (pp + w.global_position * _scale).round()
 		if w.get("zombie"):
@@ -531,7 +567,7 @@ func _draw_side(r: Rect2, font: Font) -> void:
 	draw_multiline_string(font, Vector2(x, y + 11), _info.get("subtitulo", ""), HORIZONTAL_ALIGNMENT_LEFT, w, 12, 2, C_INK_L)
 	y += 36
 	draw_line(Vector2(x, y - 8), Vector2(x + w, y - 8), C_INK_L, 1.0)
-	var items: Array = ["leo", "objetivo", "edificio", "malla", "interruptor"] + _info.get("simbologia", [])
+	var items: Array = _info.get("basicos", ["leo", "objetivo", "edificio", "malla", "interruptor"]) + _info.get("simbologia", [])
 	for it: String in items:
 		_legend_icon(it, Vector2(x, y))
 		draw_string(font, Vector2(x + 10, y + 1), LEGEND[it], HORIZONTAL_ALIGNMENT_LEFT, w - 10, 12, C_INK)
@@ -572,6 +608,15 @@ func _legend_icon(it: String, p: Vector2) -> void:
 		"cuadrilla":
 			draw_rect(Rect2(p + Vector2(1, -4), Vector2(4, 4)), C_OUT)
 			draw_rect(Rect2(p + Vector2(2, -3), Vector2(2, 2)), GameState.C_BLUE)
+		"luz":
+			draw_rect(Rect2(p + Vector2(0, -5), Vector2(7, 6)), Color(1.0, 0.85, 0.25, 0.4))
+			draw_line(p + Vector2(0, 0), p + Vector2(6, -5), Color(0.85, 0.62, 0.1, 0.8), 1.0)
+		"puerta":
+			draw_rect(Rect2(p + Vector2(1, -4), Vector2(4, 4)), Color8(46, 128, 70), false, 1.0)
+		"cerrada":
+			draw_rect(Rect2(p + Vector2(0, -4), Vector2(6, 4)), C_PEN)
+		"camara":
+			_cam_icon(p + Vector2(3, -2))
 		"peligro":
 			draw_string(get_theme_default_font(), p + Vector2(1, 1), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, C_PEN)
 

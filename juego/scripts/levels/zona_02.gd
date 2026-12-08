@@ -543,7 +543,7 @@ func map_info() -> Dictionary:
 			[Vector2(866, 352), "TQ-2"],
 			[Vector2(826, 412), "TQ-3"],
 			[Vector2(230, 546), "INTERRUPTORES"],
-			[Vector2(768, 500), "OFICINA"],
+			[Vector2(768, 500), "EDIFICIO"],
 			[Vector2(600, 620), "ACCESO"],
 		],
 	}

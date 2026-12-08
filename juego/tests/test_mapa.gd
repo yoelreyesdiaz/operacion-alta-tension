@@ -97,5 +97,24 @@ func _run() -> void:
 	while GameState.is_busy():
 		await wait(0.2)
 	await open_and_fold("zona2")
+	# Edificio (Sofía): ya con el arranque hecho, la carnada del taller encendida
+	GameState.flags["arranque_completo"] = true
+	get_tree().change_scene_to_file(GameState.EDIFICIO)
+	await wait(1.5)
+	var t := 0.0
+	while (GameState.is_busy() or Radio.active) and t < 10.0:
+		await press("interact")
+		await wait(0.1)
+		t += 0.1
+	var lv := get_tree().current_scene
+	lv.zonas.set_on("taller", true)
+	lv._apply_power()
+	await wait(1.0)
+	var info: Dictionary = lv.map_info()
+	check(info["etiquetas"].size() == 11, "edificio: los 11 cuartos con nombre")
+	check(info["camaras"].size() == 6, "edificio: las 6 cámaras")
+	check((info["luz"] as Array).size() >= 4, "edificio: cuartos con luz (%d)" % (info["luz"] as Array).size())
+	check(info["objetivo"] == lv.CONTROL_DOOR, "edificio: objetivo, la sala de control")
+	await open_and_fold("edificio")
 	print("test_mapa: " + ("OK" if fails == 0 else "%d FALLAS" % fails))
 	get_tree().quit(1 if fails else 0)
