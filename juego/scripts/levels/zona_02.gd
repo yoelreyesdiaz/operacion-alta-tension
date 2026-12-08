@@ -245,6 +245,8 @@ func _begin_huida() -> void:
 	AudioManager.fade_loop("musica_tension", -10.0, 0.8)
 	AudioManager.pitch_loop("musica_tension", 1.45, 0.8)
 	GameState.notify("Mantén [SHIFT] para correr")
+	for w in workers:
+		w.hunt(_player.global_position)
 	_set_state("huida")
 
 
@@ -254,7 +256,7 @@ func _physics_process(delta: float) -> void:
 	_huida_t += delta
 	var sp := ZOMBIE_SPEED * clampf(_huida_t / ZOMBIE_RAMP, 0.0, 1.0)
 	for w in workers:
-		w.think(_player.global_position, sp, delta)
+		w.think(_player.global_position, sp, delta, _player.velocity)
 		if w.global_position.distance_to(_player.global_position) < CATCH_RADIUS:
 			_caught()
 			return
@@ -275,6 +277,7 @@ func _caught() -> void:
 	for i in workers.size():
 		workers[i].global_position = zombie_start[i]
 		workers[i].reset_ai(zombie_start[i])
+		workers[i].hunt(HUIDA_START)
 	restarts += 1
 	_huida_t = 0.0
 	await Transition.fade_in(0.4)

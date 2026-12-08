@@ -8,9 +8,9 @@ extends CharacterBody2D
 const SHEET := preload("res://assets/sprites/trabajador.png")
 const FW := 20
 const FH := 24
-## IA de zombi (v2: vista con paredes + vida).
+## IA de zombi (v3: vista con paredes, vida, memoria, oído y grupo).
 ## Ve a Leo hasta VIEW_RADIUS si nada sólido lo tapa; a menos de NEAR_RADIUS lo nota siempre.
-const VIEW_RADIUS := 210.0
+const VIEW_RADIUS := 150.0
 const NEAR_RADIUS := 40.0
 ## Al perderlo de vista va al último punto donde lo vio y lo busca este tiempo.
 const SEARCH_TIME := 2.0
@@ -24,8 +24,25 @@ const THIN_PROP := 24.0
 const ALERT_TIME := 0.45
 const LURCH := 0.3
 const WOBBLE := 10.0
+## Vista: de frente (cono de ±60°) ven hasta VIEW_RADIUS; de lado o de espaldas sólo SIDE_VIEW.
+## Ya alertados miran a todos lados.
+const VIEW_CONE := 0.5
+const SIDE_VIEW := 80.0
+## Ya persiguiéndolo lo siguen con la vista un poco más lejos de lo que lo detectan.
+const TRACK_K := 1.3
+## Memoria: si una esquina o un poste lo tapa un instante, siguen hacia donde iba.
+const MEMORY_TIME := 0.6
+## Al perderlo calculan a dónde iba (rumbo de Leo) y lo buscan ahí.
+const PREDICT_TIME := 0.8
+const PREDICT_MAX := 80.0
+## Oído: Leo corriendo hace ruido; a través de una pared se oye menos. Caminando no se oye.
+const HEAR_RUN := 110.0
+const HEAR_WALL_K := 0.6
+## Grupo: el que lo ve avisa a los que estén cerca, y no se amontonan.
+const CALL_RADIUS := 140.0
+const SEPARATION := 14.0
 
-enum Estado { DEAMBULAR, ALERTA, PERSEGUIR, BUSCAR }
+enum Estado { DEAMBULAR, INVESTIGAR, ALERTA, PERSEGUIR, BUSCAR }
 
 var fallen := false
 var zombie := false
@@ -58,6 +75,11 @@ var _phase := 0.0
 var _alert_t := 0.0
 var _spasm_t := 0.0  # sacudida con chispas (al alertarse o en un tic)
 var _look_t := 0.0
+## Hacia dónde mira (para el cono de visión), cuánto lleva sin verlo y el rumbo de Leo.
+var look_dir := Vector2.DOWN
+var heard := false
+var _unseen_t := 0.0
+var _target_vel := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -192,8 +214,24 @@ func chase(target: Vector2) -> void:
 	_walking = to.length() > 2.0 and speed > 0.0
 	_side = absf(to.x) > absf(to.y)
 	_sprite.flip_h = _side and to.x < 0.0
-	velocity = to.normalized() * speed
+	if to.length() > 0.5:
+		look_dir = to.normalized()
+	velocity = to.normalized() * speed + _separation() * speed * 0.6
 	move_and_slide()
+
+
+## Empuje para no encimarse con los demás zombis.
+func _separation() -> Vector2:
+	var push := Vector2.ZERO
+	if not zombie or get_parent() == null:
+		return push
+	for c in get_parent().get_children():
+		if c != self and c is Companero and c.zombie:
+			var away: Vector2 = global_position - c.global_position
+			var d := away.length()
+			if d > 0.01 and d < SEPARATION:
+				push += away / d * (1.0 - d / SEPARATION)
+	return push
 
 
 ## Reinicia la IA: vuelve a deambular alrededor de `origin`.
@@ -204,17 +242,29 @@ func reset_ai(origin: Vector2) -> void:
 	_wander_wait = _rng.randf_range(0.2, 1.0)
 
 
-## Un paso de IA. Al verlo se alerta (se frena, lo mira y chisporrotea) y luego lo
-## persigue tambaleándose; si lo pierde de vista va a donde lo vio, mira alrededor y se rinde.
-func think(target: Vector2, chase_speed: float, delta: float) -> void:
+## Un paso de IA.
+## - Si lo ve: se alerta (se frena, lo mira, chisporrotea y avisa a los cercanos) y lo persigue.
+## - Si una pared lo tapa: lo sigue de memoria MEMORY_TIME hacia donde iba; después calcula a
+##   dónde se dirigía, va a buscarlo ahí, mira alrededor y, si no aparece, se rinde.
+## - Si no lo ve pero lo oye correr: va a investigar el ruido.
+func think(target: Vector2, chase_speed: float, delta: float, target_vel := Vector2.ZERO) -> void:
 	sees = can_see(target)
+	heard = false
 	if sees:
 		last_seen = target
-		if estado == Estado.DEAMBULAR or estado == Estado.BUSCAR:
+		_target_vel = target_vel
+		_unseen_t = 0.0
+		if estado == Estado.DEAMBULAR or estado == Estado.BUSCAR or estado == Estado.INVESTIGAR:
 			_alert(target)
-	elif estado == Estado.PERSEGUIR:
-		estado = Estado.BUSCAR
-		_search_t = SEARCH_TIME
+	else:
+		_unseen_t += delta
+		heard = _hears(target, target_vel)
+		if heard and (estado == Estado.DEAMBULAR or estado == Estado.BUSCAR):
+			investigate(target)
+		if estado == Estado.PERSEGUIR and _unseen_t > MEMORY_TIME:
+			estado = Estado.BUSCAR
+			_search_t = SEARCH_TIME
+			last_seen += (_target_vel * PREDICT_TIME).limit_length(PREDICT_MAX)
 	match estado:
 		Estado.ALERTA:
 			stop()
@@ -224,13 +274,14 @@ func think(target: Vector2, chase_speed: float, delta: float) -> void:
 				estado = Estado.PERSEGUIR if sees else Estado.BUSCAR
 				_search_t = SEARCH_TIME
 		Estado.PERSEGUIR:
+			var aim := target if sees else last_seen + _target_vel * _unseen_t
 			speed = chase_speed * _speed_k * (1.0 + LURCH * sin(_t * 7.0 + _phase))
-			var to := (target - global_position).normalized()
+			var to := (aim - global_position).normalized()
 			var zig := Vector2(-to.y, to.x) * sin(_t * 2.3 + _phase) * WOBBLE
-			chase(target + zig if global_position.distance_to(target) > 30.0 else target)
-		Estado.BUSCAR:
+			chase(aim + zig if global_position.distance_to(aim) > 30.0 else aim)
+		Estado.BUSCAR, Estado.INVESTIGAR:
 			if global_position.distance_to(last_seen) > 4.0 and get_slide_collision_count() == 0:
-				speed = chase_speed * 0.7
+				speed = chase_speed * 0.7 if estado == Estado.BUSCAR else WANDER_SPEED * 2.2
 				chase(last_seen)
 			else:
 				stop()
@@ -242,18 +293,50 @@ func think(target: Vector2, chase_speed: float, delta: float) -> void:
 			_wander(delta)
 
 
+## Se levanta sabiendo dónde está Leo: lo mira y va por él (si no lo ve, lo busca de memoria).
+func hunt(target: Vector2) -> void:
+	estado = Estado.PERSEGUIR
+	last_seen = target
+	_unseen_t = 0.0
+	_target_vel = Vector2.ZERO
+	_face(target)
+
+
+## Va a ver qué fue el ruido en `pos` (pasos de Leo o el aviso de otro zombi).
+func investigate(pos: Vector2) -> void:
+	estado = Estado.INVESTIGAR
+	last_seen = pos
+	_search_t = SEARCH_TIME
+	_face(pos)
+
+
+## Oye a Leo sólo si corre; una pared en medio apaga el ruido.
+func _hears(target: Vector2, target_vel: Vector2) -> bool:
+	if target_vel.length() <= Player.WALK + 5.0:
+		return false
+	var r := HEAR_RUN if _line_clear(target) else HEAR_RUN * HEAR_WALL_K
+	return global_position.distance_to(target) < r
+
+
 func _alert(target: Vector2) -> void:
 	estado = Estado.ALERTA
 	_alert_t = ALERT_TIME
 	_spasm_t = ALERT_TIME
 	_face(target)
 	AudioManager.play("chispa", -16.0, 0.3)
+	# Avisa a los de la cuadrilla que estén cerca: van a ver.
+	for c in get_parent().get_children():
+		if c != self and c is Companero and c.zombie and global_position.distance_to(c.global_position) < CALL_RADIUS:
+			if c.estado == Estado.DEAMBULAR or c.estado == Estado.BUSCAR:
+				c.investigate(target)
 
 
 func _face(target: Vector2) -> void:
 	var to := target - global_position
 	_side = absf(to.x) > absf(to.y)
 	_sprite.flip_h = to.x < 0.0
+	if to.length() > 0.5:
+		look_dir = to.normalized()
 
 
 ## Voltea a un lado y al otro, como buscando.
@@ -263,16 +346,26 @@ func _look_around(delta: float) -> void:
 		_look_t = _rng.randf_range(0.35, 0.7)
 		_side = true
 		_sprite.flip_h = not _sprite.flip_h
+		look_dir = Vector2.LEFT if _sprite.flip_h else Vector2.RIGHT
 
 
-## ¿Ve a `target`? Cerca siempre; lejos sólo dentro de VIEW_RADIUS y con línea de vista.
+## ¿Ve a `target`? Cerca siempre. Lejos: dentro de su alcance (de frente o, ya alertado,
+## a todos lados; de espaldas sólo SIDE_VIEW) y con línea de vista.
 func can_see(target: Vector2) -> bool:
 	var d := global_position.distance_to(target)
 	if d < NEAR_RADIUS:
 		return true
-	if d > VIEW_RADIUS * _view_k:
+	if d > view_range(target):
 		return false
 	return _line_clear(target)
+
+
+func view_range(target: Vector2) -> float:
+	if estado == Estado.PERSEGUIR or estado == Estado.ALERTA:
+		return VIEW_RADIUS * _view_k * TRACK_K
+	var alert := estado != Estado.DEAMBULAR
+	var front := look_dir.dot((target - global_position).normalized()) > VIEW_CONE
+	return VIEW_RADIUS * _view_k if alert or front else SIDE_VIEW
 
 
 ## Rayo de la vista contra lo sólido (capa 1). Atraviesa la malla y los objetos delgados.

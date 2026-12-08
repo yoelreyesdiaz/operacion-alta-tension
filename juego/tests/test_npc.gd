@@ -123,9 +123,19 @@ func _draw_overlay() -> void:
 		var est: String = names[w.estado]
 		var hot := est == "PERSEGUIR" or est == "ALERTA"
 		var col := Color(1.0, 0.35, 0.3) if hot else Color(0.45, 0.85, 1.0)
+		if est == "BUSCAR" or est == "INVESTIGAR":
+			col = Color(1.0, 0.75, 0.25)
 		var sc := ct.get_scale().x
 		if w == _nearest_worker():
-			_overlay.draw_arc(p, w.VIEW_RADIUS * sc, 0, TAU, 64, Color(col, 0.45), 1.0)
+			if w.get("look_dir") != null and w.estado == Companero.Estado.DEAMBULAR:
+				var ang: float = w.look_dir.angle()
+				var half := acos(w.VIEW_CONE)
+				_overlay.draw_arc(p, w.VIEW_RADIUS * sc, ang - half, ang + half, 32, Color(col, 0.6), 1.0)
+				_overlay.draw_line(p, p + Vector2.from_angle(ang - half) * w.VIEW_RADIUS * sc, Color(col, 0.6), 1.0)
+				_overlay.draw_line(p, p + Vector2.from_angle(ang + half) * w.VIEW_RADIUS * sc, Color(col, 0.6), 1.0)
+				_overlay.draw_arc(p, w.SIDE_VIEW * sc, 0, TAU, 40, Color(col, 0.35), 1.0)
+			else:
+				_overlay.draw_arc(p, w.VIEW_RADIUS * sc, 0, TAU, 64, Color(col, 0.45), 1.0)
 		_overlay.draw_arc(p, w.NEAR_RADIUS * sc, 0, TAU, 24, Color(col, 0.6), 1.0)
 		var lp0: Vector2 = ct * leo.global_position
 		if w.global_position.distance_to(leo.global_position) < w.VIEW_RADIUS:
@@ -133,7 +143,7 @@ func _draw_overlay() -> void:
 				_overlay.draw_line(p, lp0, Color(0.4, 1.0, 0.5, 0.9), 1.0)
 			else:
 				_overlay.draw_dashed_line(p, lp0, Color(1.0, 0.3, 0.3, 0.7), 1.0, 3.0)
-		if w.estado == Companero.Estado.BUSCAR:
+		if w.estado == Companero.Estado.BUSCAR or est == "INVESTIGAR":
 			var ls: Vector2 = ct * w.last_seen
 			_overlay.draw_line(ls + Vector2(-3, -3), ls + Vector2(3, 3), Color(1, 0.8, 0.2), 1.0)
 			_overlay.draw_line(ls + Vector2(-3, 3), ls + Vector2(3, -3), Color(1, 0.8, 0.2), 1.0)
@@ -173,6 +183,8 @@ func _run() -> void:
 		_trails.append(PackedVector2Array())
 	leo.global_position = Vector2(496, 620)
 	lv._begin_huida()
+	for w: Companero in lv.workers:  # el escenario empieza con la cuadrilla tranquila
+		w.reset_ai(w.global_position)
 	GameState.modal = 0
 	_cam = Camera2D.new()
 	_cam.global_position = Vector2(496, 500)
@@ -205,21 +217,32 @@ func _run() -> void:
 	check(_chasing() == 0, "sin verlo no lo persiguen")
 	await shot("deambulan")
 
-	# 2. Detrás de la nave de servicio: está dentro del rango, pero la pared lo tapa
+	# 2. Detrás del transformador T-2: cerca, pero el transformador tapa a los que están detrás
 	var leo_back := leo.global_position
-	leo.global_position = Vector2(480, 180)
-	await wait(1.5)
-	check(nearest() < Companero.VIEW_RADIUS, "Leo está dentro del rango de vista")
-	check(_chasing() == 0, "la nave le tapa la vista: no lo ven")
+	leo.global_position = Vector2(480, 280)
+	await wait(0.3)
+	var blocked := 0
+	var blocked_chasing := 0
+	for w: Companero in lv.workers:
+		var d := w.global_position.distance_to(leo.global_position)
+		if d < w.VIEW_RADIUS and d > w.NEAR_RADIUS and not w._line_clear(leo.global_position):
+			blocked += 1
+			if w.estado == Companero.Estado.PERSEGUIR or w.estado == Companero.Estado.ALERTA:
+				blocked_chasing += 1
+	check(blocked > 0, "hay zombis en rango con el transformador en medio (%d)" % blocked)
+	check(blocked_chasing == 0, "a los que el transformador tapa no lo ven")
 	await shot("pared_tapa")
 	leo.global_position = leo_back
-	await wait(0.5)
+	await wait(0.1)
+	await wait_calm()
 
 	# 3. Leo sube caminando por el camino del portón: en campo abierto lo ven de lejos
 	await go_to(Vector2(496, 420), false, func() -> bool: return _chasing() > 0, 15.0)
-	var dist := nearest()
-	check(_chasing() > 0, "en campo abierto lo ven (a %d px)" % dist)
-	check(dist > 150.0, "lo ven desde lejos (más de 150 px)")
+	var t := 0.0
+	while _chasing() == 0 and t < 3.0:  # de espaldas no lo ven: esperar a que volteen
+		await wait(0.1)
+		t += 0.1
+	check(_chasing() > 0, "en campo abierto lo ven (a %d px)" % nearest())
 	await shot("lo_ven")
 
 	# 4. Huye corriendo y se esconde detrás de la oficina: lo buscan donde lo vieron y lo pierden
@@ -228,12 +251,28 @@ func _run() -> void:
 	await go_to(Vector2(896, 592), true)
 	await go_to(Vector2(896, 480), true)
 	await shot("se_esconde")
-	await wait(3.0)
+	t = 0.0
+	while _chasing() > 0 and t < 6.0 and lv.restarts == 0:
+		await wait(0.1)
+		t += 0.1
 	check(_chasing() == 0, "sin verlo, lo pierden")
 	check(lv.restarts == 0, "no lo alcanzaron")
 	await shot("lo_pierden")
 	print("test_npc: " + ("OK" if fails == 0 else "%d FALLAS" % fails))
 	get_tree().quit(1 if fails else 0)
+
+
+## Espera a que todos vuelvan a deambular (máx. 12 s).
+func wait_calm() -> void:
+	var t := 0.0
+	while t < 12.0:
+		var busy := false
+		for w: Companero in lv.workers:
+			busy = busy or w.estado != Companero.Estado.DEAMBULAR
+		if not busy:
+			return
+		await wait(0.2)
+		t += 0.2
 
 
 func _shot_later(label: String, t: float) -> void:
