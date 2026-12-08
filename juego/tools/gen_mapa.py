@@ -1,5 +1,5 @@
 """Arte y sonido del mapa de papel.
-- Agrega a leo.png la fila 5 "mapa": Leo saca el plano doblado del bolsillo y lo despliega.
+- Agrega a leo.png la fila 9 "mapa": Leo saca el plano doblado del bolsillo y lo despliega.
 - Sintetiza assets/audio/papel.wav (papel que se desdobla).
 Uso: python3 tools/gen_mapa.py   (requiere Pillow y numpy). Se puede correr varias veces."""
 import os
@@ -9,7 +9,7 @@ from PIL import Image
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 FW, FH = 20, 24
-ROWS = 5  # filas originales de leo.png
+ROWS = 9  # filas de leo.png antes del mapa (0-4 base, 5-8 acciones de Sofía)
 
 OUT = (11, 13, 18, 255)
 GLOVE = (242, 184, 28, 255)
@@ -119,4 +119,4 @@ def papel():
 
 leo()
 papel()
-print("mapa: leo.png fila 5 + papel.wav")
+print("mapa: leo.png fila 9 + papel.wav")
