@@ -8,6 +8,7 @@ const WALK := 62.0
 const RUN := 104.0
 const FW := 20
 const FH := 24
+const MAP_TIME := 0.5
 
 var facing := "down"
 var focus: Interactable
@@ -85,6 +86,7 @@ func _build_frames() -> SpriteFrames:
 		"walk_side": [2, [0, 1, 2, 3], 7.0, true], "idle_side": [2, [0], 1.0, true],
 		"repair": [3, [0, 1], 6.0, true], "radio": [3, [2, 3], 3.0, true],
 		"hurt": [4, [0, 1], 14.0, true],
+		"map": [5, [0, 1, 2, 3], 8.0, false],
 	}
 	for anim: String in defs:
 		var d: Array = defs[anim]
@@ -167,6 +169,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		Inventory.cycle(-1)
 	elif event.is_action_pressed("tool_next"):
 		Inventory.cycle(1)
+
+
+## Saca el plano del bolsillo y lo despliega frente al pecho (dura MAP_TIME).
+func take_out_map() -> void:
+	_action_time = MAP_TIME
+	velocity = Vector2.ZERO
+	facing = "down"
+	_sprite.flip_h = false
+	_sprite.play("map")
+
+
+## Dobla el plano y lo guarda.
+func put_away_map() -> void:
+	_action_time = 0.35
+	_sprite.flip_h = false
+	_sprite.play_backwards("map")
 
 
 ## Descarga eléctrica: daño, empujón y parpadeo. Ignorada durante la invulnerabilidad.

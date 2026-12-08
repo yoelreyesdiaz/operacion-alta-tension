@@ -13,6 +13,7 @@ var _toast_t := 0.0
 var _overlay: Control
 var _icons: Texture2D
 var _energy_pulse := 0.0
+var _taking_map := false  # Leo está sacando el plano del bolsillo
 
 
 func _ready() -> void:
@@ -47,22 +48,48 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed("pause") or (event.is_action_pressed("inventory") and _overlay is INVENTORY) \
 				or (event.is_action_pressed("map") and _overlay is MAP):
 			get_viewport().set_input_as_handled()
-			if _overlay.has_meta("from_pause"):
+			if _overlay is MAP:
+				_overlay.fold(_after_map)
+			elif _overlay.has_meta("from_pause"):
 				open(PAUSE.new())
 			else:
 				close_overlay()
 		return
-	if GameState.is_busy():
+	if GameState.is_busy() or _taking_map:
 		return
 	if event.is_action_pressed("pause"):
 		open(PAUSE.new())
 	elif event.is_action_pressed("inventory"):
 		open(INVENTORY.new())
 	elif event.is_action_pressed("map"):
-		open(MAP.new())
+		_take_out_map()
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+
+## Leo saca el plano del bolsillo (animación en el mundo) y después se despliega en pantalla.
+func _take_out_map() -> void:
+	var player := get_tree().get_first_node_in_group("player") as Player
+	if player == null:
+		open(MAP.new())
+		return
+	_taking_map = true
+	player.take_out_map()
+	await get_tree().create_timer(Player.MAP_TIME * 0.8).timeout
+	_taking_map = false
+	if _overlay == null and not GameState.is_busy():
+		open(MAP.new())
+
+
+func _after_map() -> void:
+	if _overlay and _overlay.has_meta("from_pause"):
+		open(PAUSE.new())
+		return
+	close_overlay()
+	var player := get_tree().get_first_node_in_group("player") as Player
+	if player:
+		player.put_away_map()
 
 
 ## Abre un panel a pantalla completa, pausando el juego. Solo uno a la vez.
@@ -77,7 +104,8 @@ func open(panel: Control, from_pause := false) -> void:
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(panel)
 	get_tree().paused = true
-	AudioManager.play("click", -4.0)
+	if not panel is MAP:
+		AudioManager.play("click", -4.0)
 
 
 func close_overlay() -> void:
