@@ -91,6 +91,7 @@ func _run() -> void:
 	Inventory.reset()
 	PowerGrid.reset()
 	Quest.reset()
+	GameState.flags["sin_guias"] = true  # sin la tarjeta de instrucciones
 	check(GameState.EDIFICIO == "res://scenes/levels/edificio.tscn", "existe la escena del edificio")
 	get_tree().change_scene_to_file(GameState.EDIFICIO)
 	check(await wait_until(func() -> bool: return scene_name() == "Edificio", 3.0), "carga el edificio")
@@ -224,7 +225,7 @@ func _run() -> void:
 	check(await wait_until(func() -> bool: return lv.state == "arranque", 6.0), "empieza el puzzle de zonas (%s)" % lv.state)
 	await skip_radio()
 	check(not GameState.is_busy() and leo.camera.is_current(), "regresa el control")
-	check(Quest.is_done("seguridad") and Quest.current_text() == "Enciende las 3 zonas obligatorias", "objetivo: zonas (%s)" % Quest.current_text())
+	check(Quest.is_done("seguridad") and Quest.current_text() == "Sube las 3 zonas OBLIGATORIAS (verde)", "objetivo: zonas (%s)" % Quest.current_text())
 
 	# 6. Cuarto de seguridad: todo físico
 	var sec: Rect2 = lv.mapa.rect("seguridad")

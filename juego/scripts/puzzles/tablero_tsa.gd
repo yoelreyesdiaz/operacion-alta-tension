@@ -353,7 +353,7 @@ func _draw_view() -> void:
 	_brackets(v, Rect2(cp, Vector2.ONE * _cell), GS.C_YELLOW if int(_t * 4) % 2 == 0 else Color.WHITE)
 
 	_draw_panel(v, font)
-	v.draw_string(font, Vector2(52, 214), "ESPACIO GIRA · WASD NODO · 1/2 HERRAMIENTA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_LINE)
+	v.draw_string(font, Vector2(52, 214), "ESPACIO GIRA · WASD NODO", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_LINE)
 	v.draw_rect(Rect2(0, 222, 426, 18), Color(GS.C_BG, 0.92))
 	v.draw_rect(Rect2(0, 222, 426, 1), GS.C_LINE)
 	v.draw_string(font, Vector2(8, 234), _msg, HORIZONTAL_ALIGNMENT_LEFT, 410, 12, _msg_color)
@@ -460,7 +460,7 @@ func _draw_panel(v: Control, font: Font) -> void:
 	v.draw_rect(Rect2(x + 66, 124, 70 * prog, 5), GS.C_GREEN if model.solved else GS.C_BLUE)
 
 	# Herramienta en la mano (el tablero tapa la barra del chaleco)
-	v.draw_string(font, Vector2(x, 218), "MANO", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_DIM)
+	v.draw_string(font, Vector2(x, 218), "1/2", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_DIM)
 	var held := Inventory.equipped
 	if held == "":
 		v.draw_string(font, Vector2(x + 30, 218), "Sin herramienta", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_DIM)

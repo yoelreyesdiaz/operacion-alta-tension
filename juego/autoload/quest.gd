@@ -20,13 +20,35 @@ const CAP2 := [
 	["energia_puerta", "Lleva la energía a la puerta"],
 	["abrir_puerta", "Abre la puerta"],
 	["seguridad", "Enciende el edificio (cuarto de seguridad)"],
-	["zonas", "Enciende las 3 zonas obligatorias"],
+	["zonas", "Sube las 3 zonas OBLIGATORIAS (verde)"],
 	["arranque", "Completa el arranque de la sala de control"],
 	["control", "Ve a la sala de control"],
 	["maniobra", "Maniobra: desenergiza y pon tierras"],
 	["rescate", "Ayuda a tus compañeros"],
 ]
 const CAPS := {1: CAP1, 2: CAP2}
+## Pista corta debajo del objetivo: dónde está o qué hacer exactamente.
+const HINTS := {
+	"herramientas": "La camioneta está junto a la entrada",
+	"porton": "Acércate al portón y presiona E",
+	"tablero": "El recinto está a la derecha del portón",
+	"fusibles": "En la caseta hay fusibles de repuesto",
+	"reparar": "Mide y cambia el fusible; cierra el circuito",
+	"abrir": "Presiona E en el portón",
+	"transformador": "Sube por el camino hasta el T-2",
+	"ayudar": "Acércate a ellos",
+	"edificio": "¡Corre! El edificio está al sureste",
+	"puerta": "Presiona E en la puerta del fondo",
+	"tablero_puerta": "El tablero TD-02 está junto a la puerta",
+	"energia_puerta": "Gira nodos: lleva la energía a la PUERTA",
+	"abrir_puerta": "Presiona E en la puerta",
+	"seguridad": "El cuarto de seguridad está tras la puerta",
+	"zonas": "Tablero de la pared este: etiquetas OBL",
+	"arranque": "Aguanta 25 s y vigila las cámaras",
+	"control": "Su puerta está al norte del vestíbulo",
+	"maniobra": "Pared norte: sigue el orden 1, 2, 3 y 4",
+	"rescate": "Acércate a cada compañero y presiona E",
+}
 
 var chapter := 1
 var done: Array = []
@@ -71,6 +93,10 @@ func current_id() -> String:
 		if not o[0] in done:
 			return o[0]
 	return ""
+
+
+func current_hint() -> String:
+	return HINTS.get(current_id(), "")
 
 
 func current_text() -> String:

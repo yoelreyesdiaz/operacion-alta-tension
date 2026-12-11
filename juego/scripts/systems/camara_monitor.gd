@@ -15,6 +15,8 @@ static var _sprite: Texture2D
 static var _sprite_tried := false
 
 var feed: CamaraFeed
+## Hay compañeros en ese cuarto: 0 nada, 1 están ahí, 2 vienen hacia el cuarto de seguridad.
+var alert := 0
 var _t := 0.0
 var _acc := 0.0
 
@@ -49,6 +51,8 @@ func _draw() -> void:
 	if feed:
 		draw_screen(self, feed.get_texture(), scr, _t, 2)
 		_draw_name(scr)
+		if alert > 0 and (alert == 1 or int(_t * 5.0) % 2 == 0):
+			draw_rect(scr.grow(1), Color(0.95, 0.2, 0.15) if alert == 2 else Color(0.95, 0.72, 0.1), false, 1.0)
 	else:
 		draw_rect(scr, Color("0b1a10"))
 

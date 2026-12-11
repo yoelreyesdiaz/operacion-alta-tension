@@ -183,6 +183,12 @@ func _ready() -> void:
 	_fx.draw.connect(_draw_fx)
 	add_child(_fx)
 	add_child(HUD.instantiate())
+	var zl := CanvasLayer.new()
+	zl.layer = 9
+	var zh := ZonasHud.new()
+	zh.lv = self
+	zl.add_child(zh)
+	add_child(zl)
 	_apply_power()
 	if GameState.flags.get("arranque_completo", false):
 		_restore_booted()
@@ -334,6 +340,26 @@ func _presentation() -> void:
 	_build_security_points()
 	_dirty = true
 	_set_state("arranque")
+	if not GameState.flags.get("sin_guias", false):
+		show_guide()
+
+
+## Instrucciones del cuarto de seguridad (al terminar la presentación y junto al medidor).
+func show_guide() -> void:
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud == null:
+		return
+	var g := GuiaPanel.new()
+	g.titulo = "CUARTO DE SEGURIDAD · CÓMO ENCENDER EL EDIFICIO"
+	g.pasos = [
+		[ZonasHud.C_OBL, "OBL", "Tablero de zonas (pared este): sube las 3 OBLIGATORIAS, Pasillo norte, Sala de control y Servicios. Suman 10 kW."],
+		[GameState.C_BLUE, "25 s", "Con las 3 arriba avanza el ARRANQUE. Aguanta 25 segundos y se abre la sala de control."],
+		[ZonasHud.C_CAR, "CAR", "Carnadas (Taller, Bodega, Comedor, Máquinas): encendidas atraen a los compañeros a ese cuarto, lejos de ti."],
+		[ZonasHud.C_PTA, "PTA", "Botón junto a la puerta blindada: cerrada no pasan, pero gasta 3 kW. Con las 3 obligatorias no cabe."],
+		[GameState.C_TEXT, "MÁX", "El tablero aguanta 12 kW. Si te pasas salta el PRINCIPAL (pared oeste): baja carga y rearma."],
+		[GameState.C_GREEN, "CAM", "Monitores y consola: ves dónde están. Cuadro rojo = vienen hacia ti. Ahí prende una carnada o cierra."],
+	]
+	hud.open(g)
 
 
 # ------------------------------------------------------------------ cada cuadro
@@ -558,10 +584,31 @@ func _process(delta: float) -> void:
 		consola.capacity_kw = zonas.capacity
 		consola.tripped = zonas.tripped
 		for i in MAPA.CAMS.size():
-			var room: String = MAPA.CAMS[i][0]
-			consola.alert(i, zombies.any(func(z: Companero) -> bool:
-				return z.visible and z.goal == "seguridad" and mapa.room_at(z.global_position) == room))
+			consola.alert(i, _cam_alert(i) == 2)
+			consola.counts[i] = _cam_count(i)
+			consola.lit[i] = room_lit(MAPA.CAMS[i][0]) and _is_lure_room(MAPA.CAMS[i][0])
+	for i in monitors.size():
+		monitors[i].alert = _cam_alert(i)
 	_fx.queue_redraw()
+
+
+## Compañeros visibles en el cuarto de la cámara `i`.
+func _cam_count(i: int) -> int:
+	var room: String = MAPA.CAMS[i][0]
+	return zombies.filter(func(z: Companero) -> bool:
+		return z.visible and not z.stunned and mapa.room_at(z.global_position) == room).size()
+
+
+## 0: nadie en esa cámara; 1: hay compañeros; 2: hay alguno que va al cuarto de seguridad (o tras Leo).
+func _cam_alert(i: int) -> int:
+	if state in ["descarga", "rescate", "fin"]:
+		return 0
+	var room: String = MAPA.CAMS[i][0]
+	var level := 0
+	for z: Companero in zombies:
+		if z.visible and not z.stunned and mapa.room_at(z.global_position) == room:
+			level = maxi(level, 2 if z.goal in ["seguridad", "vista"] else 1)
+	return level
 
 
 func _is_lure_room(room: String) -> bool:
@@ -1084,6 +1131,11 @@ func _build_security() -> void:
 		s.position = Vector2(-32 + 4 + 7 * k, -40 + 14)
 		tablero.add_child(s)
 		_switches[ids[k]] = s
+		var tag := ColorRect.new()  # color del tipo de zona sobre cada interruptor
+		tag.color = ZonasHud.type_color(String(zonas.zone(ids[k])["tipo"]))
+		tag.position = s.position + Vector2(0, -4)
+		tag.size = Vector2(5, 2)
+		tablero.add_child(tag)
 		_switch_x[ids[k]] = TABLERO_FOOT.x - 32 + 4 + 7 * k + 3
 	_prop("medidor", MEDIDOR_FOOT)
 	# Luz de la UPS: el cuarto nunca queda del todo a oscuras
@@ -1096,11 +1148,13 @@ func _build_security_points() -> void:
 	for id: String in zonas.ids():
 		var z := zonas.zone(id)
 		var x: float = _switch_x[id]
-		_interact(Vector2(x, TABLERO_FOOT.y + 8), Vector2(6, 8), "Interruptor %s (%s kW)" % [z["nombre"], _kw(float(z["carga"]))],
+		var tipo: String = {"obligatoria": "OBLIGATORIA", "carnada": "CARNADA", "puerta": "PUERTA"}.get(String(z["tipo"]), "")
+		_interact(Vector2(x, TABLERO_FOOT.y + 8), Vector2(6, 8), "%s · %s · %s kW" % [z["nombre"], tipo, _kw(float(z["carga"]))],
 			_use_switch.bind(id))
 	_interact(PRINCIPAL_SPOT + Vector2(0, -10), Vector2(14, 10), "Interruptor principal", _use_principal)
 	_interact(BUTTON_SPOT + Vector2(0, -10), Vector2(10, 10), "Botón de la puerta blindada", _use_button)
-	_interact(CHAIR_SPOT + Vector2(0, -6), Vector2(18, 10), "Sentarse a ver las cámaras", _use_console)
+	_interact(CHAIR_SPOT + Vector2(0, -6), Vector2(18, 10), "Ver cámaras (dónde están los compañeros)", _use_console)
+	_interact(MEDIDOR_FOOT + Vector2(0, 8), Vector2(12, 10), "Leer instrucciones del tablero", show_guide)
 
 
 ## Sala de control: interruptor de potencia, cuchillas, punto de prueba, juego de tierras y

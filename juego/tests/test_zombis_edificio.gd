@@ -171,6 +171,7 @@ func _run() -> void:
 	Inventory.reset()
 	PowerGrid.reset()
 	Quest.reset()
+	GameState.flags["sin_guias"] = true  # sin la tarjeta de instrucciones
 	GameState.flags["arranque_completo"] = true  # empieza con el edificio encendido
 	get_tree().change_scene_to_file(GameState.EDIFICIO)
 	await wait(1.0)

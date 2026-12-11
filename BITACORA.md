@@ -110,3 +110,11 @@
 ## 2026-10-06 · Equipo
 - Vertical slice del Capítulo 1: personaje, Zona 1, caseta, puzzle del tablero, energía,
   lluvia, audio, HUD, inventario, mapa, guardado y pantalla de victoria.
+
+## 2026-12-11 · Interfaz más clara (Yoel)
+- Objetivo en tarjeta con pista de qué hacer o dónde está.
+- Chaleco de herramientas rediseñado: bolsillos con su tecla (1/2) y «EN LA MANO».
+- Cuarto de seguridad: guía de instrucciones al llegar (y junto al medidor), panel del
+  tablero de zonas con tipo de cada zona (OBL/CAR/PTA), carga y arranque, etiquetas de color
+  sobre cada interruptor, y cámaras que dicen cuántos compañeros hay y si vienen hacia ti.
+- Ejecutable de prueba «Nivel 2» (empieza en la Zona 2).

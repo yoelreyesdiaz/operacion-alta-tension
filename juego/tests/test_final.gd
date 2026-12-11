@@ -97,6 +97,7 @@ func _run() -> void:
 	Inventory.reset()
 	PowerGrid.reset()
 	Quest.reset()
+	GameState.flags["sin_guias"] = true  # sin la tarjeta de instrucciones
 	GameState.flags["arranque_completo"] = true  # punto de control: arranque ya completado
 	get_tree().change_scene_to_file(GameState.EDIFICIO)
 	check(await wait_until(func() -> bool: return scene_name() == "Edificio", 3.0), "carga el edificio")

@@ -14,8 +14,11 @@ const GRID_POS := Vector2(5, 16)
 const MOVES: Array[String] = ["move_left", "move_right", "move_up", "move_down"]
 
 var feeds: Array[CamaraFeed] = []
-## Cuadros con alerta (parpadean en rojo).
+## Cuadros con alerta (parpadean en rojo): compañeros que van al cuarto de seguridad.
 var alerts: Array[bool] = []
+## Compañeros visibles en cada cámara y si ese cuarto tiene la luz (carnada) encendida.
+var counts: Array[int] = []
+var lit: Array[bool] = []
 ## Avance del arranque de la sala de control (0..1).
 var boot_ratio := 0.0
 var load_kw := 0.0
@@ -46,6 +49,10 @@ func setup(f: Array[CamaraFeed]) -> void:
 	alerts.clear()
 	alerts.resize(feeds.size())
 	alerts.fill(false)
+	counts.resize(feeds.size())
+	counts.fill(0)
+	lit.resize(feeds.size())
+	lit.fill(false)
 	if _view:
 		_view.queue_redraw()
 
@@ -121,6 +128,19 @@ func _draw_cell(v: Control, font: Font, i: int, blink: bool) -> void:
 		GS.C_RED if on_alert else CamaraMonitor.PHOSPHOR)
 	v.draw_string(font, r.position + Vector2(r.size.x - 30, r.size.y - 3), "CAM %d" % (i + 1),
 		HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(CamaraMonitor.PHOSPHOR, 0.6))
+	# Qué hay en ese cuarto: compañeros (y si vienen hacia ti) y si tiene la carnada encendida
+	var n := counts[i] if i < counts.size() else 0
+	var info := "VACÍO"
+	var ic := Color(CamaraMonitor.PHOSPHOR, 0.6)
+	if n > 0:
+		info = ("%d VIENEN" if on_alert else "%d AQUÍ") % n
+		ic = GS.C_RED if on_alert else GS.C_YELLOW
+	var iw := font.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	v.draw_rect(Rect2(r.position + Vector2(0, r.size.y - 12), Vector2(iw + 5, 12)), Color(GS.C_BG, 0.75))
+	v.draw_string(font, r.position + Vector2(2, r.size.y - 3), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, ic)
+	if i < lit.size() and lit[i]:
+		v.draw_rect(Rect2(r.end.x - 30, r.position.y + 1, 29, 10), Color(GS.C_YELLOW, 0.9))
+		v.draw_string(font, Vector2(r.end.x - 28, r.position.y + 9), "LUZ", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_BG)
 
 
 func _draw_footer(v: Control, font: Font, blink: bool) -> void:
@@ -158,7 +178,7 @@ func _draw_footer(v: Control, font: Font, blink: bool) -> void:
 			v.draw_string(font, Vector2(6, y + 10), "PRINCIPAL DISPARADO · REARMAR",
 				HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_RED)
 	else:
-		v.draw_string(font, Vector2(6, y + 10), "SISTEMA EN LÍNEA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_GREEN)
+		v.draw_string(font, Vector2(6, y + 10), "ROJO: VIENEN A TI · LUZ: CARNADA", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, GS.C_GREEN)
 	v.draw_string(font, Vector2(6, y + 10), "E / MOVERSE: LEVANTARSE", HORIZONTAL_ALIGNMENT_RIGHT, 414, 12, GS.C_DIM)
 
 

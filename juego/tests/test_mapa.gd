@@ -86,6 +86,7 @@ func _run() -> void:
 	Inventory.reset()
 	PowerGrid.reset()
 	Quest.reset()
+	GameState.flags["sin_guias"] = true  # sin la tarjeta de instrucciones
 	GameState.flags["intro"] = true  # sin el diálogo de radio de llegada
 	get_tree().change_scene_to_file(GameState.ZONA_01)
 	await wait(3.0)
